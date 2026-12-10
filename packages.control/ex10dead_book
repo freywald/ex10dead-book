@@ -3,7 +3,7 @@
 function ex10dead_book_setup() {
 	__info "setting up ex10dead_book"
 
-	cd "$__ex10dead_book_library_path/"
+	cd "$__ex10dead_book_package_path/"
 
 	echo "$PWD"
 
