@@ -13,8 +13,6 @@ function local_exit_failsafe() { __exit_failsafe; exit 1; }
 force_overwrite=false
 
 function build_pdf() {
-	source -- "Build/libraries/build-base" || exit 1
-
 	force_overwrite=false
 	build_for_language=""
 	configuration_files=()
