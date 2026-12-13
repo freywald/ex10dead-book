@@ -72,7 +72,7 @@ function build_pdf() {
 	fi
 
 	local default_configuration_file
-	default_configuration_file="$LIBRARY_EX10DEAD_BOOK_PATH/configuration/defaults.yaml"
+	default_configuration_file="$__ex10dead_book_package_path/configuration/defaults.yaml"
 	if [[ ! -f "$default_configuration_file" ]]; then
 		__error "default configuration file not found: %s" "$default_configuration_file"
 		local_exit_failsafe
@@ -170,8 +170,8 @@ function build_pdf() {
 
 	mkdir --parents -- "$temporary_directory/"
 
-	if [[ ! -f "$LIBRARY_EX10DEAD_BOOK_PATH/scripts/ghostscript/PDFX_def.ps" ]]; then
-		__error "The file %s is required for continuing. Possibly, you can source it from '/usr/share/ghostscript/?/lib/PDFX_def.ps'." "$LIBRARY_EX10DEAD_BOOK_PATH/scripts/ghostscript/PDFX_def.ps"
+	if [[ ! -f "$__ex10dead_book_package_path/scripts/ghostscript/PDFX_def.ps" ]]; then
+		__error "The file %s is required for continuing. Possibly, you can source it from '/usr/share/ghostscript/?/lib/PDFX_def.ps'." "$__ex10dead_book_package_path/scripts/ghostscript/PDFX_def.ps"
 		local_exit_failsafe
 	fi
 
@@ -321,7 +321,7 @@ function build_pdf() {
 
 	add_bleed_ghostscript_file=""
 	if ! $dont_add_extra_bleed; then
-		add_bleed_ghostscript_file="$LIBRARY_EX10DEAD_BOOK_PATH/scripts/ghostscript/add_bleed.ps"
+		add_bleed_ghostscript_file="$__ex10dead_book_package_path/scripts/ghostscript/add_bleed.ps"
 	fi
 
 	# ──────────────────────────────────────────────────────────────────────────────
@@ -376,7 +376,7 @@ function build_pdf() {
 
 	printf '%%!\n/ICCProfile (%s) def\n' "$icc_profile" > "$temporary_directory/icc_path.ps"
 
-	gs -q -r1200 -dPDFSETTINGS=/prepress -dPreserveAnnots=false -dEmbedAllFonts=true -dSubsetFonts=true -dCompressFonts=false -dPDFX=1 -dCompatibilityLevel=1.4 -dFIXEDMEDIA -dDEVICEWIDTHPOINTS="$page_width_with_bleed_in_pt" -dDEVICEHEIGHTPOINTS="$page_height_with_bleed_in_pt" -dBATCH -dNOPAUSE -sColorConversionStrategy=CMYK -sColorConversionStrategyForImages=CMYK -dProcessColorModel=/DeviceCMYK -sDefaultRGBProfile="$srgb_profile" -sOutputICCProfile="$icc_profile" -sDEVICE=pdfwrite -sOutputFile="$temporary_directory/X1A_dirty_without_cover-$build_for_language.pdf" --permit-file-read="$LIBRARY_EX10DEAD_BOOK_PATH/assets/color-profiles/ISOcoated_v2_300_eci.icc" "$LIBRARY_EX10DEAD_BOOK_PATH/scripts/ghostscript/never_embed_empty.ps" "$temporary_directory/icc_path.ps" "$LIBRARY_EX10DEAD_BOOK_PATH/scripts/ghostscript/PDFX_def.ps" ${add_bleed_ghostscript_file:+"$add_bleed_ghostscript_file"} "$temporary_directory/pre_embed_1.4_without_cover-$build_for_language.pdf"
+	gs -q -r1200 -dPDFSETTINGS=/prepress -dPreserveAnnots=false -dEmbedAllFonts=true -dSubsetFonts=true -dCompressFonts=false -dPDFX=1 -dCompatibilityLevel=1.4 -dFIXEDMEDIA -dDEVICEWIDTHPOINTS="$page_width_with_bleed_in_pt" -dDEVICEHEIGHTPOINTS="$page_height_with_bleed_in_pt" -dBATCH -dNOPAUSE -sColorConversionStrategy=CMYK -sColorConversionStrategyForImages=CMYK -dProcessColorModel=/DeviceCMYK -sDefaultRGBProfile="$srgb_profile" -sOutputICCProfile="$icc_profile" -sDEVICE=pdfwrite -sOutputFile="$temporary_directory/X1A_dirty_without_cover-$build_for_language.pdf" --permit-file-read="$__ex10dead_book_package_path/assets/color-profiles/ISOcoated_v2_300_eci.icc" "$__ex10dead_book_package_path/scripts/ghostscript/never_embed_empty.ps" "$temporary_directory/icc_path.ps" "$__ex10dead_book_package_path/scripts/ghostscript/PDFX_def.ps" ${add_bleed_ghostscript_file:+"$add_bleed_ghostscript_file"} "$temporary_directory/pre_embed_1.4_without_cover-$build_for_language.pdf"
 
 	qpdf_rc=0
 	qpdf --qdf --object-streams=disable --compress-streams=n -- "$temporary_directory/X1A_dirty_without_cover-$build_for_language.pdf" "$build_print_pdf_result_pdfx_without_cover" || qpdf_rc=$?
@@ -388,7 +388,7 @@ function build_pdf() {
 	exiftool -json="$metadata_file" -ModifyDate=now -overwrite_original "$build_print_pdf_result_pdfx_without_cover"
 
 	__heading "2ND PASS: variant PDF/X, with cover, high resolution processing"
-	gs -q -r1200 -dPDFSETTINGS=/prepress -dPreserveAnnots=false -dEmbedAllFonts=true -dSubsetFonts=true -dCompressFonts=false -dPDFX=1 -dCompatibilityLevel=1.4 -dFIXEDMEDIA -dDEVICEWIDTHPOINTS="$page_width_with_bleed_in_pt" -dDEVICEHEIGHTPOINTS="$page_height_with_bleed_in_pt" -dBATCH -dNOPAUSE -sColorConversionStrategy=CMYK -sColorConversionStrategyForImages=CMYK -dProcessColorModel=/DeviceCMYK -sDefaultRGBProfile="$srgb_profile" -sOutputICCProfile="$icc_profile" -sDEVICE=pdfwrite -sOutputFile="$temporary_directory/X1A_dirty_with_cover-$build_for_language.pdf" --permit-file-read="$LIBRARY_EX10DEAD_BOOK_PATH/assets/color-profiles/ISOcoated_v2_300_eci.icc" "$LIBRARY_EX10DEAD_BOOK_PATH/scripts/ghostscript/never_embed_empty.ps" "$temporary_directory/icc_path.ps" "$LIBRARY_EX10DEAD_BOOK_PATH/scripts/ghostscript/PDFX_def.ps" ${add_bleed_ghostscript_file:+"$add_bleed_ghostscript_file"} "$temporary_directory/pre_embed_1.4_with_cover-$build_for_language.pdf"
+	gs -q -r1200 -dPDFSETTINGS=/prepress -dPreserveAnnots=false -dEmbedAllFonts=true -dSubsetFonts=true -dCompressFonts=false -dPDFX=1 -dCompatibilityLevel=1.4 -dFIXEDMEDIA -dDEVICEWIDTHPOINTS="$page_width_with_bleed_in_pt" -dDEVICEHEIGHTPOINTS="$page_height_with_bleed_in_pt" -dBATCH -dNOPAUSE -sColorConversionStrategy=CMYK -sColorConversionStrategyForImages=CMYK -dProcessColorModel=/DeviceCMYK -sDefaultRGBProfile="$srgb_profile" -sOutputICCProfile="$icc_profile" -sDEVICE=pdfwrite -sOutputFile="$temporary_directory/X1A_dirty_with_cover-$build_for_language.pdf" --permit-file-read="$__ex10dead_book_package_path/assets/color-profiles/ISOcoated_v2_300_eci.icc" "$__ex10dead_book_package_path/scripts/ghostscript/never_embed_empty.ps" "$temporary_directory/icc_path.ps" "$__ex10dead_book_package_path/scripts/ghostscript/PDFX_def.ps" ${add_bleed_ghostscript_file:+"$add_bleed_ghostscript_file"} "$temporary_directory/pre_embed_1.4_with_cover-$build_for_language.pdf"
 
 	qpdf_rc=0
 	qpdf --qdf --object-streams=disable --compress-streams=n -- "$temporary_directory/X1A_dirty_with_cover-$build_for_language.pdf" "$build_print_pdf_result_pdfx_with_cover" || qpdf_rc=$?

@@ -401,7 +401,7 @@ generate_captioned_image() {
 				fi
 			else
 				# source: "/usr/share/fonts/truetype/open-sans/OpenSans-Regular.ttf"
-				local text_font_for_caption="$LIBRARY_EX10DEAD_BOOK_PATH/$text_font_full_file_path"
+				local text_font_for_caption="$__ex10dead_book_package_path/$text_font_full_file_path"
 
 				status=0
 				$__debug && set -x
@@ -614,6 +614,7 @@ function generate_captioned_images() {
 
 	__on_sigint_set_interrupted_flag
 
+	quick_compression=false
 	skip_generation=false
 	gallery_xml=""
 	gallery_image_number=0
@@ -708,7 +709,7 @@ function generate_captioned_images() {
 	fi
 
 	local default_configuration_file
-	default_configuration_file="$LIBRARY_EX10DEAD_BOOK_PATH/configuration/defaults.yaml"
+	default_configuration_file="$__ex10dead_book_package_path/configuration/defaults.yaml"
 	if [[ ! -f "$default_configuration_file" ]]; then
 		__error "default configuration file not found: %s" "$default_configuration_file"
 		local_exit_failsafe

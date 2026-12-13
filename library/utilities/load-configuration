@@ -98,7 +98,7 @@ load_configuration_file() {
 	fi
 	if jq --exit-status '.pdf | has("icc_profile")' <<<"$json" >"/dev/null"; then
 		icc_profile="$(jq --raw-output '.pdf.icc_profile // ""' <<<"$json")"
-		icc_profile="$LIBRARY_EX10DEAD_BOOK_PATH/$icc_profile"
+		icc_profile="$__ex10dead_book_package_path/$icc_profile"
 	fi
 	if jq --exit-status '.pdf | has("srgb_profile")' <<<"$json" >"/dev/null"; then
 		srgb_profile="$(jq --raw-output '.pdf.srgb_profile // ""' <<<"$json")"
