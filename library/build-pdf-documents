@@ -1,6 +1,6 @@
 #!/bin/bash
 
-source -- "./$LIBRARY_EX10DEAD_BOOK_PATH/library/utilities/utilities" || exit 1
+source -- "./$__ex10dead_book_package_path/library/utilities/utilities" || exit 1
 
 # configuration start
 
