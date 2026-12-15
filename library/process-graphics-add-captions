@@ -285,6 +285,7 @@ generate_captioned_image() {
 		fi
 	fi
 
+	caption_text_working_copy="$caption_text"
 	for variant in $variants_to_process; do
 		if $__interrupted; then
 			__interrupted=false
@@ -300,14 +301,14 @@ generate_captioned_image() {
 			continue
 		fi
 
-		if [[ -n "$caption_text" ]]; then
+		if [[ -n "$caption_text_working_copy" ]]; then
 			if ! $automatically_wrap_long_lines && (( variant < 10 )); then
-				caption_text="Bild $id\n${processed_caption_text//"#"/$'\n'}"
+				caption_text_working_copy="Bild $id\n${processed_caption_text//"#"/$'\n'}"
 			else
-				caption_text="Bild $id: ${processed_caption_text//"#"/$'\n'}"
+				caption_text_working_copy="Bild $id: ${processed_caption_text//"#"/$'\n'}"
 			fi
 		else
-			caption_text="Bild $id"
+			caption_text_working_copy="Bild $id"
 		fi
 
 		local output_full_file_path
@@ -353,14 +354,14 @@ generate_captioned_image() {
 			fi
 
 			if $engine_use_pando; then
-				caption_text="${caption_text//"&"/"&amp;"}"
+				caption_text_working_copy="${caption_text_working_copy//"&"/"&amp;"}"
 				local html_text
 				html_text="<span variant=\"small-caps\" background=\"white\" background_alpha=\"100%\" insert_hyphens=\"true\""
 				if ! $automatically_wrap_long_lines; then
 					html_text+=" wrap=\"none\""
 				fi
 				html_text="$html_text font_size=\"${pango_font_size}pt\""
-				caption_text="$html_text>$caption_text</span>"
+				caption_text_working_copy="$html_text>$caption_text_working_copy</span>"
 
 				status=0
 				$__debug && set -x
@@ -399,7 +400,7 @@ generate_captioned_image() {
 
 					status=0
 					$__debug && set -x
-					magick -background "white" -fill "black" -size "${variant_width}x" -gravity "center" -define "pango:align=center" -pointsize "$pango_font_size" -font "OpenSans Regular" pango:"$caption_text" "png:$caption_tmp" || status="$(__abort_on_interrupt "$?")"
+					magick -background "white" -fill "black" -size "${variant_width}x" -gravity "center" -define "pango:align=center" -pointsize "$pango_font_size" -font "OpenSans Regular" pango:"$caption_text_working_copy" "png:$caption_tmp" || status="$(__abort_on_interrupt "$?")"
 					$__debug && set +x
 					if (( status != 0 )); then
 						[[ -f "${output_full_file_path}_backup" ]] && mv -- "${output_full_file_path}_backup" "$output_full_file_path"
@@ -469,7 +470,7 @@ generate_captioned_image() {
 
 					status=0
 					$__debug && set -x
-					magick -background "white" -fill "black" -size "${variant_width}x" -font "$text_font_for_caption" -pointsize "$font_size" -gravity "center" "${text_format}:$caption_text" "png:$caption_tmp" || status="$(__abort_on_interrupt "$?")"
+					magick -background "white" -fill "black" -size "${variant_width}x" -font "$text_font_for_caption" -pointsize "$font_size" -gravity "center" "${text_format}:$caption_text_working_copy" "png:$caption_tmp" || status="$(__abort_on_interrupt "$?")"
 					$__debug && set +x
 					if (( status != 0 )); then
 						[[ -f "${output_full_file_path}_backup" ]] && mv -- "${output_full_file_path}_backup" "$output_full_file_path"
@@ -560,8 +561,8 @@ generate_captioned_image() {
 		fi
 	done
 	if ! $skip_generation; then
-		caption_text="Bild $id${processed_caption_text//"#"/$'\n'}"
-		local cache_value="${caption_text}|${variants}|${default_font_size}|${default_output_image_size_in_pixels_x}|${default_output_image_size_in_pixels_y}|${line_scale_factor}|${font_size_caption_height_ratio_scale_factor}|${font_size_caption_height_ratio_scale_factor_fine}|${engine_use_pando}|${automatically_wrap_long_lines}"
+		caption_text_working_copy="Bild $id${processed_caption_text//"#"/$'\n'}"
+		local cache_value="${caption_text_working_copy}|${variants}|${default_font_size}|${default_output_image_size_in_pixels_x}|${default_output_image_size_in_pixels_y}|${line_scale_factor}|${font_size_caption_height_ratio_scale_factor}|${font_size_caption_height_ratio_scale_factor_fine}|${engine_use_pando}|${automatically_wrap_long_lines}"
 
 		echo "$cache_value" >| "$cache_file"
 		status=0
