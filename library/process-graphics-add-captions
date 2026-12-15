@@ -503,6 +503,10 @@ generate_captioned_image() {
 			! $ppi_only && [[ -f "${output_full_file_path}_backup" ]] && rm -- "${output_full_file_path}_backup"
 		fi
 
+		if $skip_generation && $ppi_only; then
+			ppi_only=false
+		fi
+
 		if $__interrupted; then
 			__interrupted=false
 			__info "CTRL+C received, exiting."
