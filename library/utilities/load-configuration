@@ -83,6 +83,10 @@ load_configuration_file() {
 		default_variants="100 $joined"
 	fi
 
+	if jq --exit-status '.captions | has("enable_small_image_quality_gate")' <<<"$json" >"/dev/null"; then
+		enable_small_image_quality_gate="$(jq --raw-output '.captions.enable_small_image_quality_gate' <<<"$json")"
+	fi
+
 	# pdf
 	if jq --exit-status '.pdf | has("metadata_file")' <<<"$json" >"/dev/null"; then
 		metadata_file="$(jq --raw-output '.pdf.metadata_file // ""' <<<"$json")"
@@ -103,15 +107,6 @@ load_configuration_file() {
 	if jq --exit-status '.pdf | has("srgb_profile")' <<<"$json" >"/dev/null"; then
 		srgb_profile="$(jq --raw-output '.pdf.srgb_profile // ""' <<<"$json")"
 	fi
-	if jq --exit-status '.pdf | has("expected_bleed_in_mm")' <<<"$json" >"/dev/null"; then
-		expected_bleed_in_mm="$(jq --raw-output '.pdf.expected_bleed_in_mm' <<<"$json")"
-	fi
-	if jq --exit-status '.pdf | has("page_width_mm")' <<<"$json" >"/dev/null"; then
-		page_width_mm="$(jq --raw-output '.pdf.page_width_mm' <<<"$json")"
-	fi
-	if jq --exit-status '.pdf | has("page_height_mm")' <<<"$json" >"/dev/null"; then
-		page_height_mm="$(jq --raw-output '.pdf.page_height_mm' <<<"$json")"
-	fi
 	if jq --exit-status '.pdf | has("tolerance_pt")' <<<"$json" >"/dev/null"; then
 		tolerance_pt="$(jq --raw-output '.pdf.tolerance_pt' <<<"$json")"
 	fi
@@ -125,6 +120,16 @@ load_configuration_file() {
 		target_print_dpi="$(jq --raw-output '.pdf.target_print_dpi' <<<"$json")"
 	fi
 
+	# general
+	if jq --exit-status '. | has("expected_bleed_in_mm")' <<<"$json" >"/dev/null"; then
+		expected_bleed_in_mm="$(jq --raw-output '.expected_bleed_in_mm' <<<"$json")"
+	fi
+	if jq --exit-status '. | has("page_width_mm")' <<<"$json" >"/dev/null"; then
+		page_width_mm="$(jq --raw-output '.page_width_mm' <<<"$json")"
+	fi
+	if jq --exit-status '. | has("page_height_mm")' <<<"$json" >"/dev/null"; then
+		page_height_mm="$(jq --raw-output '.page_height_mm' <<<"$json")"
+	fi
 	return 0
 }
 

@@ -839,9 +839,8 @@ function generate_captioned_images() {
 	force_regeneration=false
 	automatically_wrap_long_lines=false
 	engine_use_pando=false
-	enable_small_image_quality_gate=true
-	experiment_measure_real_width_after_resize=false
-	experiment_use_absolute_target_width=true
+	enable_small_image_quality_gate=false
+	experiment_use_absolute_target_width=false
 	select_id=""
 	build_for_language=""
 	configuration_files=()
@@ -891,6 +890,9 @@ function generate_captioned_images() {
 		elif [[ "$1" == "--engine-use-image-magick" ]]; then
 			engine_use_pando=false
 			shift ||__expression_may_fail
+		elif [[ "$1" == "--enable-small-image-quality-gate" ]]; then
+			enable_small_image_quality_gate=true
+			shift ||__expression_may_fail
 		elif [[ "$1" == "--automatically-wrap-long-lines" ]]; then
 			automatically_wrap_long_lines=true
 			shift ||__expression_may_fail
@@ -939,21 +941,18 @@ function generate_captioned_images() {
 	__verbose "loading configuration file %s" "$default_configuration_file"
 	load_configuration_file "$default_configuration_file"
 
-	if $experiment_measure_real_width_after_resize && $experiment_use_absolute_target_width; then
-		__error "experiment_measure_real_width_after_resize and experiment_use_absolute_target_width cannot both be true"
-		local_exit_failsafe
-	fi
-
 	local configuration_file
 	for configuration_file in "${configuration_files[@]}"; do
 		__verbose "loading configuration file %s" "$configuration_file"
+
 		if [[ ! -f "$configuration_file" ]]; then
 			__error "configuration file %s does not exist" "$configuration_file"
 			local_exit_failsafe
 		fi
-
 		load_configuration_file "$configuration_file"
 	done
+
+	__debug "enable_small_image_quality_gate=$enable_small_image_quality_gate page_height_mm=$page_height_mm page_width_mm=$page_width_mm expected_bleed_in_mm=$expected_bleed_in_mm"
 
 	__heading "Parsing sources"
 	__info "Parsing path %s…" "$bibliography_sources_path"
