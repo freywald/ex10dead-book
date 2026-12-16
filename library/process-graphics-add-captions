@@ -564,7 +564,7 @@ function generate_captioned_image() {
 	status=0
 	local width_and_height
 
-	wh="$(magick identify -format "%w %h" "$input_full_file_path")" || status="$(__abort_on_interrupt "$?")"
+	width_and_height="$(magick identify -format "%w %h" "$input_full_file_path")" || status="$(__abort_on_interrupt "$?")"
 
 	if (( status != 0 )); then
 		__error "Error on reading image %s" "$input_full_file_path"
