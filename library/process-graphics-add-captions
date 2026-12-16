@@ -355,7 +355,9 @@ function process_one_variant() {
 	__info "Writing captioned image variant %s to path: %s" "$variant" "$output_full_file_path"
 
 	local variant_width
-	variant_width="$(bc <<< "scale=0; $base_resized_width * $variant / 100")"
+	# Always render the caption at the full variant-100 width so the text fits
+	# and side padding stays proportional. The composite centers it on the image.
+	variant_width="$base_resized_width"
 
 	local output_image_size1
 	local output_image_size2
@@ -364,6 +366,13 @@ function process_one_variant() {
 		target_w="$(bc <<< "scale=0; $base_resized_width * $variant / 100")"
 		(( target_w < 1 )) && target_w=1
 		(( target_w > 4000 )) && target_w=4000
+		output_image_size1="${target_w}x"
+		output_image_size2="${target_w}x"
+	elif $experiment_use_absolute_target_width; then
+		# Experiment: force exact pre-computed width so measured PPI matches the file
+		local target_w
+		target_w="$(bc <<< "scale=0; $base_resized_width * $variant / 100")"
+		(( target_w < 1 )) && target_w=1
 		output_image_size1="${target_w}x"
 		output_image_size2="${target_w}x"
 	else
@@ -636,6 +645,50 @@ function generate_captioned_image() {
 		ppi="$(measure_ppi_from_image "$variant_100_path")" || return $?
 	fi
 
+	# Experiment: measure the real width of a variant-100 resize once and
+	# derive the single PPI (and therefore the single font size) from that
+	# real width. The same PPI and font pixels are then used for every variant.
+	if true; then  # real-width measurement always enabled
+		local real_width_temporary
+		real_width_temporary="$(__create_temporary_file)"
+		local real_size1 real_size2
+		if (( quality_scale_factor > 1 )); then
+			local target_w
+			target_w="$(bc <<< "scale=0; $base_resized_width")"
+			(( target_w < 1 )) && target_w=1
+			real_size1="${target_w}x"
+			real_size2="${target_w}x"
+		else
+			real_size1="x${default_output_image_size_in_pixels_y}>"
+			real_size2="%[fx: (%[w] * 0.01 * 100) ]x,${default_output_image_size_in_pixels_y}>"
+		fi
+		local compression
+		if $quick_compression; then
+			compression="-define png:compression-level=1 -define png:compression-filter=0 -define png:color-type=2"
+		else
+			compression="-define png:compression-level=9 -define png:compression-filter=5 -define png:compression-strategy=1"
+		fi
+		resize_source_to_path "$input_full_file_path" "$real_width_temporary" "$real_size1" "$real_size2" "$compression" "$engine_use_pando" "$srgb_profile" || return $?
+		ppi="$(measure_ppi_from_image "$real_width_temporary")" || return $?
+		# Temporary left on disk (same policy).
+	fi
+
+	# Cap variant-100 height to (page_height_mm + expected_bleed_in_mm) at the stamped PPI.
+	# page_width_mm / page_height_mm / expected_bleed_in_mm come from configuration.
+	# Lower variants are derived from this already-capped base.
+	local effective_page_height_mm
+	effective_page_height_mm="$(bc <<< "scale=2; ${page_height_mm:-297} + ${expected_bleed_in_mm:-0}")"
+	local max_pixel_height
+	max_pixel_height="$(bc <<< "scale=0; $effective_page_height_mm / $inch_in_mm * $ppi")"
+	(( max_pixel_height < 1 )) && max_pixel_height=1
+	if (( image_height > 0 )); then
+		local capped_width
+		capped_width="$(bc <<< "scale=0; $image_width * $max_pixel_height / $image_height")"
+		if (( capped_width < base_resized_width )); then
+			base_resized_width="$capped_width"
+		fi
+	fi
+
 	# Always make 100 the first entry when it is present.
 	local variants_to_process
 	variants_to_process="$(ensure_variant_100_first "$variants")"
@@ -787,6 +840,8 @@ function generate_captioned_images() {
 	automatically_wrap_long_lines=false
 	engine_use_pando=false
 	enable_small_image_quality_gate=true
+	experiment_measure_real_width_after_resize=false
+	experiment_use_absolute_target_width=true
 	select_id=""
 	build_for_language=""
 	configuration_files=()
@@ -883,6 +938,11 @@ function generate_captioned_images() {
 
 	__verbose "loading configuration file %s" "$default_configuration_file"
 	load_configuration_file "$default_configuration_file"
+
+	if $experiment_measure_real_width_after_resize && $experiment_use_absolute_target_width; then
+		__error "experiment_measure_real_width_after_resize and experiment_use_absolute_target_width cannot both be true"
+		local_exit_failsafe
+	fi
 
 	local configuration_file
 	for configuration_file in "${configuration_files[@]}"; do
