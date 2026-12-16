@@ -403,6 +403,7 @@ function process_one_variant() {
 	}
 
 	[[ -f "${output_full_file_path}_backup" ]] && rm -- "${output_full_file_path}_backup"
+	true
 }
 
 function extract_local_paths_from_bibliography() {
@@ -563,7 +564,6 @@ function generate_captioned_image() {
 
 	status=0
 	local width_and_height
-
 	width_and_height="$(magick identify -format "%w %h" "$input_full_file_path")" || status="$(__abort_on_interrupt "$?")"
 
 	if (( status != 0 )); then
