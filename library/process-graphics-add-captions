@@ -786,7 +786,7 @@ function generate_captioned_images() {
 	force_regeneration=false
 	automatically_wrap_long_lines=false
 	engine_use_pando=false
-	enable_small_image_quality_gate=false
+	enable_small_image_quality_gate=true
 	select_id=""
 	build_for_language=""
 	configuration_files=()
