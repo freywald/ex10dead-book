@@ -12,6 +12,9 @@ source -- "./$__ex10dead_book_package_path/library/utilities/utilities" || exit 
 
 # configuration end
 
+# Gate (pixels) for small-dimension quality upscale. If either width or height is below this value, a dynamic integer scale factor is applied to improve caption raster quality while preserving physical size.
+SMALL_DIMENSION_GATE=1200
+
 function local_exit_failsafe() { __exit_failsafe; exit 1; }
 
 build_for_language=""
@@ -347,14 +350,24 @@ function process_one_variant() {
 	local inch_in_mm="${14}"
 	local srgb_profile="${15}"
 	local text_font_full_file_path="${16}"
+	local quality_scale="${17:-1}"
 
 	__info "Writing captioned image variant %s to path: %s" "$variant" "$output_full_file_path"
 
 	local variant_width
 	variant_width="$(bc <<< "scale=0; $base_resized_width * $variant / 100")"
 
-	local output_image_size1="x${default_output_image_size_in_pixels_y}>"
-	local output_image_size2="%[fx: (%[w] * 0.01 * $variant) ]x,${default_output_image_size_in_pixels_y}>"
+	local output_image_size1
+	local output_image_size2
+	if (( quality_scale > 1 )); then
+		# Force upscale only when the small-image gate is active
+		output_image_size1="x$((default_output_image_size_in_pixels_y * quality_scale))"
+		output_image_size2="%[fx: (%[w] * 0.01 * $variant * $quality_scale) ]x,$((default_output_image_size_in_pixels_y * quality_scale))"
+	else
+		# Original behaviour: never upscale
+		output_image_size1="x${default_output_image_size_in_pixels_y}>"
+		output_image_size2="%[fx: (%[w] * 0.01 * $variant) ]x,${default_output_image_size_in_pixels_y}>"
+	fi
 
 	local compression
 	if $quick_compression; then
@@ -564,6 +577,25 @@ function generate_captioned_image() {
 		base_resized_width="$image_width"
 	fi
 
+	# Dynamic quality scale for very small source images (either dimension below gate).
+	# Enabled only when the configuration flag enable_small_image_quality_gate is true.
+	# Factor depends only on the smaller dimension. Applied to pixel sizes; PPI is later divided by the same factor so physical size is unchanged.
+	local quality_scale=1
+	if $enable_small_image_quality_gate; then
+		local min_dim
+		if (( image_width < image_height )); then
+			min_dim="$image_width"
+		else
+			min_dim="$image_height"
+		fi
+		if (( min_dim > 0 && min_dim < SMALL_DIMENSION_GATE )); then
+			quality_scale="$(bc <<< "scale=0; ($SMALL_DIMENSION_GATE + $min_dim - 1) / $min_dim")"
+			(( quality_scale < 1 )) && quality_scale=1
+			(( quality_scale > 8 )) && quality_scale=8
+			base_resized_width="$(bc <<< "scale=0; $base_resized_width * $quality_scale")"
+		fi
+	fi
+
 	# Measure PPI once before the loop from the existing 100-variant file when possible.
 	local ppi=""
 	local variant_100_path="$output_directory/$image_file_name_without_extension.captioned.png"
@@ -573,8 +605,15 @@ function generate_captioned_image() {
 		# No existing 100-variant file: create a temporary resize at variant 100 size to measure PPI.
 		local measure_tmp
 		measure_tmp="$(__create_temporary_file)"
-		local output_image_size1="x${default_output_image_size_in_pixels_y}>"
-		local output_image_size2="%[fx: (%[w] * 0.01 * 100) ]x,${default_output_image_size_in_pixels_y}>"
+		local output_image_size1
+		local output_image_size2
+		if (( quality_scale > 1 )); then
+			output_image_size1="x$((default_output_image_size_in_pixels_y * quality_scale))"
+			output_image_size2="%[fx: (%[w] * 0.01 * 100 * $quality_scale) ]x,$((default_output_image_size_in_pixels_y * quality_scale))"
+		else
+			output_image_size1="x${default_output_image_size_in_pixels_y}>"
+			output_image_size2="%[fx: (%[w] * 0.01 * 100) ]x,${default_output_image_size_in_pixels_y}>"
+		fi
 		local compression
 		if $quick_compression; then
 			compression="-define png:compression-level=1 -define png:compression-filter=0 -define png:color-type=2"
@@ -584,6 +623,10 @@ function generate_captioned_image() {
 		resize_source_to_path "$input_full_file_path" "$measure_tmp" "$output_image_size1" "$output_image_size2" "$compression" "$engine_use_pando" "$srgb_profile" || return $?
 		ppi="$(measure_ppi_from_image "$measure_tmp")" || return $?
 		# Temporary measurement file is left on disk (original policy for measurement temps).
+	fi
+	if (( quality_scale > 1 )); then
+		ppi="$(bc <<< "scale=0; $ppi / $quality_scale")"
+		(( ppi < 1 )) && ppi=1
 	fi
 
 	# Always make 100 the first entry when it is present.
@@ -613,7 +656,7 @@ function generate_captioned_image() {
 		fi
 
 		if ! $skip_generation; then
-			process_one_variant "$id" "$variant" "$input_full_file_path" "$output_full_file_path" "$base_resized_width" "$caption_text_working_copy" "$ppi" "$engine_use_pando" "$automatically_wrap_long_lines" "$quick_compression" "$default_font_size" "$default_output_image_size_in_pixels_x" "$default_output_image_size_in_pixels_y" "$inch_in_mm" "$srgb_profile" "$text_font_full_file_path" || return $?
+			process_one_variant "$id" "$variant" "$input_full_file_path" "$output_full_file_path" "$base_resized_width" "$caption_text_working_copy" "$ppi" "$engine_use_pando" "$automatically_wrap_long_lines" "$quick_compression" "$default_font_size" "$default_output_image_size_in_pixels_x" "$default_output_image_size_in_pixels_y" "$inch_in_mm" "$srgb_profile" "$text_font_full_file_path" "$quality_scale" || return $?
 		fi
 
 		if $__interrupted; then
@@ -730,6 +773,7 @@ function generate_captioned_images() {
 	force_regeneration=false
 	automatically_wrap_long_lines=false
 	engine_use_pando=false
+	enable_small_image_quality_gate=false
 	select_id=""
 	build_for_language=""
 	configuration_files=()
@@ -877,4 +921,3 @@ function generate_captioned_images() {
 		fi
 	done
 }
-
