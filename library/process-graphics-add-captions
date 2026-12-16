@@ -363,8 +363,10 @@ function process_one_variant() {
 		compression="-define png:compression-level=9 -define png:compression-filter=5 -define png:compression-strategy=1"
 	fi
 
+	# Strategy 1: font pixel size derived from target pt and the measured PPI
+	# so that physical size in LibreOffice equals default_font_size points.
 	local font_size
-	font_size="$(bc <<< "scale=0; $default_font_size * $base_resized_width / $default_output_image_size_in_pixels_x")"
+	font_size="$(bc <<< "scale=0; ($default_font_size * $ppi + 36) / 72")"
 	(( font_size < 4 )) && font_size=4
 
 	local pango_font_size
@@ -877,4 +879,3 @@ function generate_captioned_images() {
 		fi
 	done
 }
-
