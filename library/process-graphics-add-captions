@@ -13,8 +13,7 @@ source -- "./$__ex10dead_book_package_path/library/utilities/utilities" || exit 
 # configuration end
 
 # Small-image quality gate (higher fidelity, same physical size)
-SMALL_DIMENSION_GATE=1200
-small_dimension_blow_up_factor=2
+small_dimension_target_size=1450
 
 function local_exit_failsafe() { __exit_failsafe; exit 1; }
 
@@ -68,15 +67,15 @@ function append_gallery_entry() {
 	fi
 
 	local status=0
-	local g_width g_height
-	read -r g_width g_height <<< "$(magick identify -format '%w %h' "$output_full_file_path")" || status="$(__abort_on_interrupt "$?")"
+	local gallery_width gallery_height
+	read -r gallery_width gallery_height <<< "$(magick identify -format '%w %h' "$output_full_file_path")" || status="$(__abort_on_interrupt "$?")"
 	if (( status != 0 )); then
 		return "$status"
 	fi
 
-	local g_width_mm g_height_mm
-	g_width_mm="$(bc <<< "scale=2; $g_width / $ppi * $inch_in_mm")"
-	g_height_mm="$(bc <<< "scale=2; $g_height / $ppi * $inch_in_mm")"
+	local gallery_width_in_millimeters gallery_height_in_millimeters
+	gallery_width_in_millimeters="$(bc <<< "scale=2; $gallery_width / $ppi * $inch_in_mm")"
+	gallery_height_in_millimeters="$(bc <<< "scale=2; $gallery_height / $ppi * $inch_in_mm")"
 
 	local multiplicities
 	multiplicities="$(bc <<< "scale=0; 100 / $variant")"
@@ -95,10 +94,10 @@ function append_gallery_entry() {
 		local frame_name="$frame_base"
 		(( i > 0 )) && frame_name="$frame_name n_$i"
 
-		gallery_xml+="<draw:frame draw:style-name=\"fr1\" draw:name=\"$frame_name\" text:anchor-type=\"paragraph\" svg:x=\"${x}mm\" svg:y=\"${y}mm\" svg:width=\"${g_width_mm}mm\" svg:height=\"${g_height_mm}mm\" draw:z-index=\"$z_index\">"
+		gallery_xml+="<draw:frame draw:style-name=\"fr1\" draw:name=\"$frame_name\" text:anchor-type=\"paragraph\" svg:x=\"${x}mm\" svg:y=\"${y}mm\" svg:width=\"${gallery_width_in_millimeters}mm\" svg:height=\"${gallery_height_in_millimeters}mm\" draw:z-index=\"$z_index\">"
 		gallery_xml+="<draw:image xlink:href=\"$__script_path/$relative_path\" xlink:type=\"simple\" xlink:show=\"embed\" xlink:actuate=\"onLoad\" draw:mime-type=\"image/png\"/>"
 		gallery_xml+="</draw:frame>"
-		x="$(bc <<< "scale=2; $x + $g_width_mm")"
+		x="$(bc <<< "scale=2; $x + $gallery_width_in_millimeters")"
 	done
 	gallery_xml+="$variant (${multiplicities}x)"
 	gallery_xml+="</text:h>"
@@ -277,8 +276,8 @@ function render_and_composite_caption() {
 	local text_font_full_file_path="${10}"
 	local srgb_profile="${11}"
 
-	local caption_tmp
-	caption_tmp="$(__create_temporary_file)"
+	local caption_temporary_file
+	caption_temporary_file="$(__create_temporary_file)"
 
 	if $engine_use_pando; then
 			caption_text_working_copy="${caption_text_working_copy//"&"/"&amp;"}"
@@ -295,7 +294,7 @@ function render_and_composite_caption() {
 	local status=0
 	$__debug && set -x
 	if $engine_use_pando; then
-		magick -background "white" -fill "black" -size "${variant_width}x" -gravity "center" -define "pango:align=center" -pointsize "$pango_font_size" -font "OpenSans Regular" pango:"$caption_text_working_copy" "png:$caption_tmp" || status="$(__abort_on_interrupt "$?")"
+		magick -background "white" -fill "black" -size "${variant_width}x" -gravity "center" -define "pango:align=center" -pointsize "$pango_font_size" -font "OpenSans Regular" pango:"$caption_text_working_copy" "png:$caption_temporary_file" || status="$(__abort_on_interrupt "$?")"
 	else
 		local text_format
 		if $automatically_wrap_long_lines; then
@@ -303,18 +302,18 @@ function render_and_composite_caption() {
 		else
 			text_format="label"
 		fi
-		magick -background "white" -fill "black" -size "${variant_width}x" -font "$text_font_for_caption" -pointsize "$font_size" -gravity "center" "${text_format}:$caption_text_working_copy" "png:$caption_tmp" || status="$(__abort_on_interrupt "$?")"
+		magick -background "white" -fill "black" -size "${variant_width}x" -font "$text_font_for_caption" -pointsize "$font_size" -gravity "center" "${text_format}:$caption_text_working_copy" "png:$caption_temporary_file" || status="$(__abort_on_interrupt "$?")"
 	fi
 	$__debug && set +x
 	if (( status != 0 )); then
-		[[ -f "$caption_tmp" ]] && rm -- "$caption_tmp"
+		[[ -f "$caption_temporary_file" ]] && rm -- "$caption_temporary_file"
 		return "$status"
 	fi
 
 	local rendered_height
-	rendered_height="$(magick identify -format '%h' "png:$caption_tmp")" || status="$(__abort_on_interrupt "$?")"
+	rendered_height="$(magick identify -format '%h' "png:$caption_temporary_file")" || status="$(__abort_on_interrupt "$?")"
 	if (( status != 0 )); then
-		[[ -f "$caption_tmp" ]] && rm -- "$caption_tmp"
+		[[ -f "$caption_temporary_file" ]] && rm -- "$caption_temporary_file"
 		return "$status"
 	fi
 	local caption_height="$((rendered_height + 8))"
@@ -322,12 +321,12 @@ function render_and_composite_caption() {
 	status=0
 	$__debug && set -x
 	if $engine_use_pando; then
-		magick -units "PixelsPerInch" "$output_full_file_path" $compression -profile "$srgb_profile" -gravity "south" -background "white" -splice "0x${caption_height}" "png:$caption_tmp" -gravity "south" -geometry "+0+4" -composite -density "$ppi" -units "PixelsPerInch" "$output_full_file_path" || status="$(__abort_on_interrupt "$?")"
+		magick -units "PixelsPerInch" "$output_full_file_path" $compression -profile "$srgb_profile" -gravity "south" -background "white" -splice "0x${caption_height}" "png:$caption_temporary_file" -gravity "south" -geometry "+0+4" -composite -density "$ppi" -units "PixelsPerInch" "$output_full_file_path" || status="$(__abort_on_interrupt "$?")"
 	else
-		magick -units "PixelsPerInch" "$output_full_file_path" $compression -gravity "south" -background "white" -splice "0x${caption_height}" "png:$caption_tmp" -gravity "south" -geometry "+0+4" -composite -density "$ppi" -units "PixelsPerInch" "$output_full_file_path" || status="$(__abort_on_interrupt "$?")"
+		magick -units "PixelsPerInch" "$output_full_file_path" $compression -gravity "south" -background "white" -splice "0x${caption_height}" "png:$caption_temporary_file" -gravity "south" -geometry "+0+4" -composite -density "$ppi" -units "PixelsPerInch" "$output_full_file_path" || status="$(__abort_on_interrupt "$?")"
 	fi
 	$__debug && set +x
-	[[ -f "$caption_tmp" ]] && rm -- "$caption_tmp"
+	[[ -f "$caption_temporary_file" ]] && rm -- "$caption_temporary_file"
 	return "$status"
 }
 
@@ -351,7 +350,7 @@ function process_one_variant() {
 	local inch_in_mm="${14}"
 	local srgb_profile="${15}"
 	local text_font_full_file_path="${16}"
-	local quality_scale="${17:-1}"
+	local quality_scale_factor="${17:-1}"
 
 	__info "Writing captioned image variant %s to path: %s" "$variant" "$output_full_file_path"
 
@@ -360,7 +359,7 @@ function process_one_variant() {
 
 	local output_image_size1
 	local output_image_size2
-	if (( quality_scale > 1 )); then
+	if (( quality_scale_factor > 1 )); then
 		local target_w
 		target_w="$(bc <<< "scale=0; $base_resized_width * $variant / 100")"
 		(( target_w < 1 )) && target_w=1
@@ -563,7 +562,7 @@ function generate_captioned_image() {
 	fi
 
 	status=0
-	local wh
+	local width_and_height
 
 	wh="$(magick identify -format "%w %h" "$input_full_file_path")" || status="$(__abort_on_interrupt "$?")"
 
@@ -573,7 +572,7 @@ function generate_captioned_image() {
 	fi
 
 	local image_width image_height
-	read -r image_width image_height <<< "$wh"
+	read -r image_width image_height <<< "$width_and_height"
 
 	local base_resized_width
 	if (( image_height > default_output_image_size_in_pixels_y )); then
@@ -583,20 +582,20 @@ function generate_captioned_image() {
 	fi
 
 	# Higher fidelity for small images when the gate is enabled.
-	# Pixels are scaled by small_dimension_blow_up_factor; PPI is later divided by the same factor
-	# so the physical size (and therefore the pt size from strategy 1) stays unchanged.
-	local quality_scale=1
+	# Scale factor is computed so the smaller side reaches small_dimension_target_size.
+	# PPI is later multiplied by the same factor so physical size stays unchanged.
+	local quality_scale_factor=1
 	if $enable_small_image_quality_gate; then
-		local min_dim
+		local minimum_dimension
 		if (( image_width < image_height )); then
-			min_dim="$image_width"
+			minimum_dimension="$image_width"
 		else
-			min_dim="$image_height"
+			minimum_dimension="$image_height"
 		fi
-		if (( min_dim > 0 && min_dim < SMALL_DIMENSION_GATE )); then
-			quality_scale="$small_dimension_blow_up_factor"
-			(( quality_scale < 1 )) && quality_scale=1
-			base_resized_width="$(bc <<< "scale=0; $base_resized_width * $quality_scale")"
+		if (( minimum_dimension > 0 && minimum_dimension < small_dimension_target_size )); then
+			quality_scale_factor="$(bc <<< "scale=0; ($small_dimension_target_size + $minimum_dimension - 1) / $minimum_dimension")"
+			(( quality_scale_factor < 1 )) && quality_scale_factor=1
+			base_resized_width="$(bc <<< "scale=0; $base_resized_width * $quality_scale_factor")"
 		fi
 	fi
 
@@ -610,11 +609,11 @@ function generate_captioned_image() {
 
 	# Measure PPI. When the quality gate is active always measure from a fresh
 	# temporary resized to the same scaled size the variants will use, so the
-	# subsequent division by quality_scale stays consistent.
+	# subsequent division by quality_scale_factor stays consistent.
 	local ppi=""
-	if (( quality_scale > 1 )) || [[ ! -f "$variant_100_path" ]]; then
-		local measure_tmp
-		measure_tmp="$(__create_temporary_file)"
+	if (( quality_scale_factor > 1 )) || [[ ! -f "$variant_100_path" ]]; then
+		local measurement_temporary_file
+		measurement_temporary_file="$(__create_temporary_file)"
 		local output_image_size1
 		local output_image_size2
 		# Always measure the unscaled size to obtain the base PPI
@@ -626,12 +625,12 @@ function generate_captioned_image() {
 		else
 			compression="-define png:compression-level=9 -define png:compression-filter=5 -define png:compression-strategy=1"
 		fi
-		resize_source_to_path "$input_full_file_path" "$measure_tmp" "$output_image_size1" "$output_image_size2" "$compression" "$engine_use_pando" "$srgb_profile" || return $?
-		ppi="$(measure_ppi_from_image "$measure_tmp")" || return $?
+		resize_source_to_path "$input_full_file_path" "$measurement_temporary_file" "$output_image_size1" "$output_image_size2" "$compression" "$engine_use_pando" "$srgb_profile" || return $?
+		ppi="$(measure_ppi_from_image "$measurement_temporary_file")" || return $?
 		# Temporary measurement file is left on disk (original policy for measurement temps).
-		if (( quality_scale > 1 )); then
+		if (( quality_scale_factor > 1 )); then
 			# Raise PPI so the larger pixel image displays at the original physical size
-			ppi="$(bc <<< "scale=0; $ppi * $quality_scale")"
+			ppi="$(bc <<< "scale=0; $ppi * $quality_scale_factor")"
 		fi
 	else
 		ppi="$(measure_ppi_from_image "$variant_100_path")" || return $?
@@ -664,7 +663,7 @@ function generate_captioned_image() {
 		fi
 
 		if ! $skip_generation; then
-			if ! process_one_variant "$id" "$variant" "$input_full_file_path" "$output_full_file_path" "$base_resized_width" "$caption_text_working_copy" "$ppi" "$engine_use_pando" "$automatically_wrap_long_lines" "$quick_compression" "$default_font_size" "$default_output_image_size_in_pixels_x" "$default_output_image_size_in_pixels_y" "$inch_in_mm" "$srgb_profile" "$text_font_full_file_path" "$quality_scale"; then
+			if ! process_one_variant "$id" "$variant" "$input_full_file_path" "$output_full_file_path" "$base_resized_width" "$caption_text_working_copy" "$ppi" "$engine_use_pando" "$automatically_wrap_long_lines" "$quick_compression" "$default_font_size" "$default_output_image_size_in_pixels_x" "$default_output_image_size_in_pixels_y" "$inch_in_mm" "$srgb_profile" "$text_font_full_file_path" "$quality_scale_factor"; then
 				__warn "variant %s failed, continuing with remaining variants" "$variant"
 				continue
 			fi
@@ -787,7 +786,7 @@ function generate_captioned_images() {
 	force_regeneration=false
 	automatically_wrap_long_lines=false
 	engine_use_pando=false
-	enable_small_image_quality_gate=true
+	enable_small_image_quality_gate=false
 	select_id=""
 	build_for_language=""
 	configuration_files=()
