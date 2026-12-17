@@ -179,7 +179,7 @@ function check_cache_validity() {
 
 	local cache_is_invalid=false
 	if [[ -f "$output_directory/configuration/invalid" ]]; then
-		__info "cache for graphics #%s is invalid, recreating captions." "$id"
+		__info "Cache for graphics #%s is invalid, recreating captions." "$id"
 		echo "INVALID" >> "$output_directory/configuration/cache"
 		touch -- "$output_directory/configuration/invalid"
 		cache_is_invalid=true
@@ -222,7 +222,7 @@ function check_cache_validity() {
 				magick identify -regard-warnings "$check_path" >"/dev/null" || status="$(__abort_on_interrupt "$?")"
 				if (( status != 0 )); then
 					cache_is_invalid=true
-					__warn "Warning: image %s is invalid!" "$check_path"
+					__warn "Image %s is invalid!" "$check_path"
 					__info "Cache for graphics #%s is invalid, recreating captions." "$id"
 					echo "INVALID" >> "$output_directory/configuration/cache"
 					touch -- "$output_directory/configuration/invalid"
