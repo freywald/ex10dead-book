@@ -85,9 +85,10 @@ function append_gallery_entry() {
 	local multiplicities
 	multiplicities="$(bc <<< "scale=0; 100 / $variant")"
 	(( multiplicities < 1 )) && multiplicities=1
+
 	# x = negative of the left margin from the gallery template styles.xml (16.51 mm)
-	# y = arbitrary top offset for the first frame row
 	local x="-16.51"
+	# y = arbitrary top offset for the first frame row
 	local y="10.00"
 
 	gallery_xml+="<text:h text:style-name=\"Heading_20_3\" text:outline-level=\"5\">"
@@ -256,13 +257,16 @@ function resize_source_to_path() {
 	local srgb_profile="$7"
 
 	local status=0
-	$__debug && set -x
+
 	if $engine_use_pando; then
+		$__debug && set -x
 		magick -units "PixelsPerInch" "$input_full_file_path" $compression -profile "$srgb_profile" -alpha "off" -resize "$output_image_size1" -resize "$output_image_size2" "$destination_path" || status="$(__abort_on_interrupt "$?")"
+		$__debug && set +x
 	else
+		$__debug && set -x
 		magick -units "PixelsPerInch" "$input_full_file_path" $compression -resize "$output_image_size1" -resize "$output_image_size2" "$destination_path" || status="$(__abort_on_interrupt "$?")"
+		$__debug && set +x
 	fi
-	$__debug && set +x
 	return "$status"
 }
 
@@ -287,7 +291,7 @@ function render_and_composite_caption() {
 	caption_temporary_file="$(__create_temporary_file)"
 
 	if $engine_use_pando; then
-			caption_text_working_copy="${caption_text_working_copy//"&"/"&amp;"}"
+		caption_text_working_copy="${caption_text_working_copy//"&"/"&amp;amp;"}"
 		local html_text
 		html_text="<span variant=\"small-caps\" background=\"white\" background_alpha=\"100%\" insert_hyphens=\"true\""
 		if ! $automatically_wrap_long_lines; then
@@ -299,9 +303,12 @@ function render_and_composite_caption() {
 
 	local text_font_for_caption="$__ex10dead_book_package_path/$text_font_full_file_path"
 	local status=0
-	$__debug && set -x
+
+	__debug "caption_text_working_copy=%s" "$caption_text_working_copy"
 	if $engine_use_pando; then
+		$__debug && set -x
 		magick -background "white" -fill "black" -size "${variant_width}x" -gravity "center" -define "pango:align=center" -pointsize "$pango_font_size" -font "OpenSans Regular" pango:"$caption_text_working_copy" "png:$caption_temporary_file" || status="$(__abort_on_interrupt "$?")"
+		$__debug && set +x
 	else
 		local text_format
 		if $automatically_wrap_long_lines; then
@@ -309,9 +316,10 @@ function render_and_composite_caption() {
 		else
 			text_format="label"
 		fi
+		$__debug && set -x
 		magick -background "white" -fill "black" -size "${variant_width}x" -font "$text_font_for_caption" -pointsize "$font_size" -gravity "center" "${text_format}:$caption_text_working_copy" "png:$caption_temporary_file" || status="$(__abort_on_interrupt "$?")"
+		$__debug && set +x
 	fi
-	$__debug && set +x
 	if (( status != 0 )); then
 		[[ -f "$caption_temporary_file" ]] && rm -- "$caption_temporary_file"
 		return "$status"
@@ -326,13 +334,16 @@ function render_and_composite_caption() {
 	local caption_height="$((rendered_height + 8))"
 
 	status=0
-	$__debug && set -x
 	if $engine_use_pando; then
+		$__debug && set -x
 		magick -units "PixelsPerInch" "$output_full_file_path" $compression -profile "$srgb_profile" -gravity "south" -background "white" -splice "0x${caption_height}" "png:$caption_temporary_file" -gravity "south" -geometry "+0+4" -composite -density "$ppi" -units "PixelsPerInch" "$output_full_file_path" || status="$(__abort_on_interrupt "$?")"
+		$__debug && set +x
 	else
+		$__debug && set -x
 		magick -units "PixelsPerInch" "$output_full_file_path" $compression -gravity "south" -background "white" -splice "0x${caption_height}" "png:$caption_temporary_file" -gravity "south" -geometry "+0+4" -composite -density "$ppi" -units "PixelsPerInch" "$output_full_file_path" || status="$(__abort_on_interrupt "$?")"
+		$__debug && set +x
 	fi
-	$__debug && set +x
+
 	[[ -f "$caption_temporary_file" ]] && rm -- "$caption_temporary_file"
 	return "$status"
 }
@@ -652,39 +663,39 @@ function generate_captioned_image() {
 		ppi="$(measure_ppi_from_image "$variant_100_path")" || return $?
 	fi
 
-	# Experiment: measure the real width of a variant-100 resize once and
-	# derive the single PPI (and therefore the single font size) from that
-	# real width. The same PPI and font pixels are then used for every variant.
-	if true; then  # real-width measurement always enabled
-		local real_width_temporary
-		real_width_temporary="$(__create_temporary_file)"
-		local real_size1 real_size2
-		if (( quality_scale_factor > 1 )); then
-			local target_w
-			target_w="$(bc <<< "scale=0; $base_resized_width")"
-			(( target_w < 1 )) && target_w=1
-			real_size1="${target_w}x"
-			real_size2="${target_w}x"
-		else
-			real_size1="x${default_output_image_size_in_pixels_y}>"
-			real_size2="%[fx: (%[w] * 0.01 * 100) ]x,${default_output_image_size_in_pixels_y}>"
-		fi
-
-		local compression
-		if $quick_compression; then
-			compression="-define png:compression-level=1 -define png:compression-filter=0 -define png:color-type=2"
-		else
-			compression="-define png:compression-level=9 -define png:compression-filter=5 -define png:compression-strategy=1"
-		fi
-		resize_source_to_path "$input_full_file_path" "$real_width_temporary" "$real_size1" "$real_size2" "$compression" "$engine_use_pando" "$srgb_profile" || return $?
-		ppi="$(measure_ppi_from_image "$real_width_temporary")" || return $?
-	fi
+#	# Experiment: measure the real width of a variant-100 resize once and
+#	# derive the single PPI (and therefore the single font size) from that
+#	# real width. The same PPI and font pixels are then used for every variant.
+#	if true; then  # real-width measurement always enabled
+#		local real_width_temporary
+#		real_width_temporary="$(__create_temporary_file)"
+#		local real_size1 real_size2
+#		if (( quality_scale_factor > 1 )); then
+#			local target_w
+#			target_w="$(bc <<< "scale=0; $base_resized_width")"
+#			(( target_w < 1 )) && target_w=1
+#			real_size1="${target_w}x"
+#			real_size2="${target_w}x"
+#		else
+#			real_size1="x${default_output_image_size_in_pixels_y}>"
+#			real_size2="%[fx: (%[w] * 0.01 * 100) ]x,${default_output_image_size_in_pixels_y}>"
+#		fi
+#
+#		local compression
+#		if $quick_compression; then
+#			compression="-define png:compression-level=1 -define png:compression-filter=0 -define png:color-type=2"
+#		else
+#			compression="-define png:compression-level=9 -define png:compression-filter=5 -define png:compression-strategy=1"
+#		fi
+#		resize_source_to_path "$input_full_file_path" "$real_width_temporary" "$real_size1" "$real_size2" "$compression" "$engine_use_pando" "$srgb_profile" || return $?
+#		ppi="$(measure_ppi_from_image "$real_width_temporary")" || return $?
+#	fi
 
 	# Cap variant-100 height to (page_height_mm + expected_bleed_in_mm) at the stamped PPI.
 	# page_width_mm / page_height_mm / expected_bleed_in_mm come from configuration.
 	# Lower variants are derived from this already-capped base.
 	local effective_page_height_mm
-	effective_page_height_mm="$(bc <<< "scale=2; ${page_height_mm:} + ${expected_bleed_in_mm}")"
+	effective_page_height_mm="$(bc <<< "scale=2; $page_height_mm + (2 * $expected_bleed_in_mm)")"
 	local max_pixel_height
 	max_pixel_height="$(bc <<< "scale=0; $effective_page_height_mm / $inch_in_mm * $ppi")"
 	(( max_pixel_height < 1 )) && max_pixel_height=1
