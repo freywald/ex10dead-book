@@ -416,17 +416,26 @@ function process_one_variant() {
 
 	[[ -f "$output_full_file_path" ]] && mv -- "$output_full_file_path" "${output_full_file_path}_backup"
 
-	resize_source_to_path "$input_full_file_path" "$output_full_file_path" "$output_image_size1" "$output_image_size2" "$compression" "$engine_use_pando" "$srgb_profile" || {
+	if ! resize_source_to_path "$input_full_file_path" "$output_full_file_path" "$output_image_size1" "$output_image_size2" "$compression" "$engine_use_pando" "$srgb_profile"; then
 		[[ -f "${output_full_file_path}_backup" ]] && mv -- "${output_full_file_path}_backup" "$output_full_file_path"
 		__warn "magick resize failed for %s variant %s" "$input_full_file_path" "$variant"
 		return $?
-	}
+	fi
 
-	render_and_composite_caption "$output_full_file_path" "$variant_width" "$font_size" "$pango_font_size" "$caption_text_working_copy" "$ppi" "$compression" "$engine_use_pando" "$automatically_wrap_long_lines" "$text_font_full_file_path" "$srgb_profile" || {
+	# For variant 100, keep a copy of the resized image before the caption is added.
+	if (( variant == 100 )); then
+		local without_caption_path="${output_full_file_path%.captioned.png}.without-caption.png"
+		if ! cp -- "$output_full_file_path" "$without_caption_path"; then
+			__warn "failed to copy without-caption version for %s" "$output_full_file_path"
+		fi
+		__verbose "Wrote without-caption image to %s" "$without_caption_path"
+	fi
+
+	if ! render_and_composite_caption "$output_full_file_path" "$variant_width" "$font_size" "$pango_font_size" "$caption_text_working_copy" "$ppi" "$compression" "$engine_use_pando" "$automatically_wrap_long_lines" "$text_font_full_file_path" "$srgb_profile"; then
 		[[ -f "${output_full_file_path}_backup" ]] && mv -- "${output_full_file_path}_backup" "$output_full_file_path"
 		__warn "magick caption composite failed for %s variant %s" "$input_full_file_path" "$variant"
 		return $?
-	}
+	fi
 
 	[[ -f "${output_full_file_path}_backup" ]] && rm -- "${output_full_file_path}_backup"
 	true
@@ -633,6 +642,11 @@ function generate_captioned_image() {
 		__verbose "force-overwrite: removing previous %s" "$variant_100_path"
 		rm -- "$variant_100_path"
 	fi
+	local without_caption_path="${variant_100_path%.captioned.png}.without-caption.png"
+	if $force_regeneration && [[ -f "$without_caption_path" ]]; then
+		__verbose "force-overwrite: removing previous %s" "$without_caption_path"
+		rm -- "$without_caption_path"
+	fi
 
 	# Measure PPI. When the quality gate is active always measure from a fresh
 	# temporary resized to the same scaled size the variants will use, so the
@@ -737,6 +751,24 @@ function generate_captioned_image() {
 			if ! process_one_variant "$id" "$variant" "$input_full_file_path" "$output_full_file_path" "$base_resized_width" "$caption_text_working_copy" "$ppi" "$engine_use_pando" "$automatically_wrap_long_lines" "$quick_compression" "$default_font_size" "$default_output_image_size_in_pixels_x" "$default_output_image_size_in_pixels_y" "$inch_in_mm" "$srgb_profile" "$text_font_full_file_path" "$quality_scale_factor"; then
 				__warn "variant %s failed, continuing with remaining variants" "$variant"
 				continue
+			fi
+		fi
+
+		# For variant 100, also link the without-caption companion (like any other variant).
+		if (( variant == 100 )); then
+			local without_caption_path="${output_full_file_path%.captioned.png}.without-caption.png"
+			if [[ -f "$without_caption_path" ]]; then
+				local without_relative
+				without_relative="${without_caption_path#"$__script_path"}"
+				without_relative="$(__normalize_path_slashes "$without_relative")"
+				__verbose "Linking without-caption %s->%s" "$without_relative" "$link_file.without-caption"
+				local without_traversal
+				without_traversal="$(__to_path_traversal "$link_file.without-caption")"
+				local without_status=0
+				(cd "$(dirname -- "$link_file.without-caption")" && __replace_symlink --force --symbolic -- "$without_traversal/$without_relative" "$(basename -- "$link_file.without-caption")") || without_status="$(__abort_on_interrupt "$?")"
+				if (( without_status != 0 )); then
+					__warn "Cannot link without-caption %s (continuing)" "$without_caption_path"
+				fi
 			fi
 		fi
 

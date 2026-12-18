@@ -65,6 +65,10 @@ load_configuration_file() {
 		link_base_directory="$(jq --raw-output '.captions.link_base_directory // ""' <<<"$json")"
 		link_base_directory="$(dirname -- "$link_base_directory/")/$(basename -- "$link_base_directory") ($build_for_language)/"
 		link_base_directory="$(__right_normalize_absolute_path "$link_base_directory/")"
+		if [[ ! -d "$link_base_directory" ]]; then
+			__error "Link directory %s does not exist." "$link_base_directory"
+			local_exit_failsafe
+		fi
 	fi
 	if jq --exit-status '.captions | has("text_font_full_file_path")' <<<"$json" >"/dev/null"; then
 		text_font_full_file_path="$(jq --raw-output '.captions.text_font_full_file_path // ""' <<<"$json")"
