@@ -611,7 +611,7 @@ function generate_captioned_image() {
 
 	remove_unused_variants "$output_directory" "$image_file_name_without_extension" "$link_index" "$variants"
 
-	__info "Handling image %s with text %s…" "$id" "$caption_text"
+	__info "Handling image %s with text %s" "$id" "$caption_text"
 
 	if ! check_input_image_validity "$input_full_file_path" "$output_directory"; then
 		return 0
@@ -665,10 +665,30 @@ function generate_captioned_image() {
 		return "$status"
 	fi
 
+	# When --force-overwrite is active, remove any previous variant-100 file
+	# so measurement and generation always start from a clean slate.
+	local variant_100_path="$output_directory/$image_file_name_without_extension.captioned.png"
+
+	if $force_regeneration && [[ -f "$variant_100_path" ]]; then
+		__verbose "force-overwrite: removing previous %s" "$variant_100_path"
+		rm -- "$variant_100_path"
+	fi
+	if $cache_is_invalid && [[ -f "$variant_100_path" ]]; then
+		rm -- "$variant_100_path"
+	fi
+
+	local without_caption_path="${variant_100_path%.captioned.png}.without-caption.png"
+	if $force_regeneration && [[ -f "$without_caption_path" ]]; then
+		__verbose "force-overwrite: removing previous %s" "$without_caption_path"
+		rm -- "$without_caption_path"
+	fi
+	if $cache_is_invalid && [[ -f "$without_caption_path" ]]; then
+		rm -- "$without_caption_path"
+	fi
+
 	status=0
 	local width_and_height
 	width_and_height="$(magick identify -regard-warnings -format "%w %h" "$input_full_file_path")" || status="$(__abort_on_interrupt "$?")"
-
 	if (( status != 0 )); then
 		__warn "Error on reading image %s" "$input_full_file_path"
 		return "$status"
@@ -707,19 +727,6 @@ function generate_captioned_image() {
 		fi
 	fi
 
-	# When --force-overwrite is active, remove any previous variant-100 file
-	# so measurement and generation always start from a clean slate.
-	local variant_100_path="$output_directory/$image_file_name_without_extension.captioned.png"
-	if $force_regeneration && [[ -f "$variant_100_path" ]]; then
-		__verbose "force-overwrite: removing previous %s" "$variant_100_path"
-		rm -- "$variant_100_path"
-	fi
-	local without_caption_path="${variant_100_path%.captioned.png}.without-caption.png"
-	if $force_regeneration && [[ -f "$without_caption_path" ]]; then
-		__verbose "force-overwrite: removing previous %s" "$without_caption_path"
-		rm -- "$without_caption_path"
-	fi
-
 	# Measure PPI. When the quality gate is active always measure from a fresh
 	# temporary resized to the same scaled size the variants will use, so the
 	# subsequent division by quality_scale_factor stays consistent.
@@ -738,7 +745,6 @@ function generate_captioned_image() {
 		else
 			compression="-define png:compression-level=9 -define png:compression-filter=5 -define png:compression-strategy=1"
 		fi
-
 
 		resize_source_to_path "$input_full_file_path" "$measurement_temporary_file" "$output_image_size1" "$output_image_size2" "$compression" "$engine_use_pando" "$srgb_profile" || return $?
 
@@ -901,7 +907,7 @@ function generate_captioned_image() {
 		generate_gallery_overview "$captioned_images_directory/$id.odt"
 	fi
 
-	__success "… Done!\n "
+	__success "… done!\n "
 }
 
 function generate_gallery_overview() {
