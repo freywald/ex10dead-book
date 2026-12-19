@@ -269,6 +269,7 @@ function check_cache_validity() {
 				__info "Cache for graphics #%s is invalid, recreating captions." "$id"
 				echo "INVALID" >> "$output_directory/configuration/cache"
 				touch -- "$output_directory/configuration/invalid"
+				rm -rf "$check_path" ||:
 				return 1
 			fi
 		else
@@ -610,7 +611,7 @@ function generate_captioned_image() {
 
 	remove_unused_variants "$output_directory" "$image_file_name_without_extension" "$link_index" "$variants"
 
-	__info "Handling image %s with text %s\n" "$id" "$caption_text"
+	__info "Handling image %s with text %s…" "$id" "$caption_text"
 
 	if ! check_input_image_validity "$input_full_file_path" "$output_directory"; then
 		return 0
@@ -899,6 +900,8 @@ function generate_captioned_image() {
 
 		generate_gallery_overview "$captioned_images_directory/$id.odt"
 	fi
+
+	__success "… Done!\n "
 }
 
 function generate_gallery_overview() {
