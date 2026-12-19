@@ -451,6 +451,7 @@ function process_one_variant() {
 	local srgb_profile="${15}"
 	local text_font_full_file_path="${16}"
 	local quality_scale_factor="${17:-1}"
+	local write_without_caption_only="${18:-false}"
 
 	__info "Writing captioned image variant %s to path: %s" "$variant" "$output_full_file_path"
 
@@ -504,8 +505,9 @@ function process_one_variant() {
 		return 1
 	fi
 
-	# For variant 100, keep a copy of the resized image before the caption is added.
-	if (( variant == 100 )); then
+	# For variant 100 that was actually requested, keep a copy of the resized
+	# image before the caption is added.
+	if (( variant == 100 )) && ! $write_without_caption_only; then
 		local without_caption_path="${output_full_file_path%.captioned.png}.without-caption.png"
 		if ! cp -- "$output_full_file_path" "$without_caption_path"; then
 			__warn "failed to copy without-caption version for %s" "$output_full_file_path"
@@ -514,10 +516,12 @@ function process_one_variant() {
 		__verbose "Wrote without-caption image to %s" "$without_caption_path"
 	fi
 
-	if ! render_and_composite_caption "$output_full_file_path" "$variant_width" "$font_size" "$pango_font_size" "$caption_text_working_copy" "$ppi" "$compression" "$engine_use_pando" "$automatically_wrap_long_lines" "$text_font_full_file_path" "$srgb_profile"; then
-		[[ -f "${output_full_file_path}_backup" ]] && mv -- "${output_full_file_path}_backup" "$output_full_file_path"
-		__warn "magick caption composite failed for %s variant %s" "$input_full_file_path" "$variant"
-		return 1
+	if ! $write_without_caption_only; then
+		if ! render_and_composite_caption "$output_full_file_path" "$variant_width" "$font_size" "$pango_font_size" "$caption_text_working_copy" "$ppi" "$compression" "$engine_use_pando" "$automatically_wrap_long_lines" "$text_font_full_file_path" "$srgb_profile"; then
+			[[ -f "${output_full_file_path}_backup" ]] && mv -- "${output_full_file_path}_backup" "$output_full_file_path"
+			__warn "magick caption composite failed for %s variant %s" "$input_full_file_path" "$variant"
+			return 1
+		fi
 	fi
 
 	[[ -f "${output_full_file_path}_backup" ]] && rm -- "${output_full_file_path}_backup"
@@ -839,9 +843,11 @@ function generate_captioned_image() {
 		fi
 	fi
 
-	# Always make 100 the first entry when it is present.
+	# Always process variant 100 (for the without-caption file), even if not requested.
+	local originally_requested_100=false
+	[[ " $variants " == *" 100 "* ]] && originally_requested_100=true
 	local variants_to_process
-	variants_to_process="$(ensure_variant_100_first "$variants")"
+	variants_to_process="$(ensure_variant_100_first "100 $variants")"
 
 	local caption_text_working_copy="$caption_text"
 	for variant in $variants_to_process; do
@@ -860,35 +866,34 @@ function generate_captioned_image() {
 		caption_text_working_copy="$(prepare_caption_text_for_variant "$id" "$variant" "$processed_caption_text" "$automatically_wrap_long_lines" "$caption_text_working_copy")"
 
 		local output_full_file_path
+		local write_without_caption_only=false
 		if (( variant == 100 )); then
-			output_full_file_path="$output_directory/$image_file_name_without_extension.captioned.png"
+			if $originally_requested_100; then
+				output_full_file_path="$output_directory/$image_file_name_without_extension.captioned.png"
+			else
+				output_full_file_path="$output_directory/$image_file_name_without_extension.without-caption.png"
+				write_without_caption_only=true
+			fi
 		else
 			output_full_file_path="$output_directory/$image_file_name_without_extension.captioned.$variant.png"
 		fi
 
 		if ! $skip_generation; then
-			if ! process_one_variant "$id" "$variant" "$input_full_file_path" "$output_full_file_path" "$base_resized_width" "$caption_text_working_copy" "$ppi" "$engine_use_pando" "$automatically_wrap_long_lines" "$quick_compression" "$default_font_size" "$default_output_image_size_in_pixels_x" "$default_output_image_size_in_pixels_y" "$inch_in_mm" "$srgb_profile" "$text_font_full_file_path" "$quality_scale_factor"; then
+			if ! process_one_variant "$id" "$variant" "$input_full_file_path" "$output_full_file_path" "$base_resized_width" "$caption_text_working_copy" "$ppi" "$engine_use_pando" "$automatically_wrap_long_lines" "$quick_compression" "$default_font_size" "$default_output_image_size_in_pixels_x" "$default_output_image_size_in_pixels_y" "$inch_in_mm" "$srgb_profile" "$text_font_full_file_path" "$quality_scale_factor" "$write_without_caption_only"; then
 				__warn "variant %s failed. Skipped generating captioned images for source image %s" "$variant" "$id"
 				return 0
 			fi
 		fi
 
-		# For variant 100, also link the without-caption companion (like any other variant).
+		# Always link the without-caption file (it is not a variant).
 		if (( variant == 100 )); then
-			local without_caption_path="${output_full_file_path%.captioned.png}.without-caption.png"
-			if [[ -f "$without_caption_path" ]]; then
-				local without_relative
-				without_relative="${without_caption_path#"$__script_path"}"
-				without_relative="$(__normalize_path_slashes "$without_relative")"
-				__verbose "Linking without-caption %s->%s" "$without_relative" "$link_file.without-caption"
-				local without_traversal
-				without_traversal="$(__to_path_traversal "$link_file.without-caption")"
-				local without_status=0
-				(cd "$(dirname -- "$link_file.without-caption")" && __replace_symlink --force --symbolic -- "$without_traversal/$without_relative" "$(basename -- "$link_file.without-caption")") || without_status="$(__abort_on_interrupt "$?")"
-				if (( without_status != 0 )); then
-					__warn "Cannot link without-caption %s (continuing)" "$without_caption_path"
-				fi
+			local without_caption_link_source
+			if $originally_requested_100; then
+				without_caption_link_source="${output_full_file_path%.captioned.png}.without-caption.png"
+			else
+				without_caption_link_source="$output_full_file_path"
 			fi
+			create_link "$without_caption_link_source" "$link_file.without-caption" "without-caption"
 		fi
 
 		if $__interrupted; then
@@ -898,21 +903,17 @@ function generate_captioned_image() {
 			return 1
 		fi
 
-		relative_path="${output_full_file_path#"$__script_path"}"
-		relative_path="$(__normalize_path_slashes "$relative_path")"
-		__verbose "Linking %s->%s" "$relative_path" "$link_file.captioned.$variant"
-
-		traversal="$(__to_path_traversal "$link_file.captioned.$variant")"
-		status=0
-		(cd "$(dirname -- "$link_file.captioned.$variant")" && __replace_symlink --force --symbolic -- "$traversal/$relative_path" "$(basename -- "$link_file.captioned.$variant")") || status="$(__abort_on_interrupt "$?")"
-		if (( status != 0 )); then
-			__warn "Cannot link %s->%s (continuing)" "$relative_path" "$link_file.captioned.$variant"
-			continue
-		fi
-
-		if ! append_gallery_entry "$variant" "$output_full_file_path" "$relative_path" "$ppi"; then
-			__warn "gallery entry for variant %s failed (continuing)" "$variant"
-			continue
+		# Only create captioned symlink and gallery entry for variants that were requested.
+		if ! $write_without_caption_only; then
+			if ! create_link "$output_full_file_path" "$link_file.captioned.$variant" "captioned"; then
+				continue
+			fi
+			relative_path="${output_full_file_path#"$__script_path"}"
+			relative_path="$(__normalize_path_slashes "$relative_path")"
+			if ! append_gallery_entry "$variant" "$output_full_file_path" "$relative_path" "$ppi"; then
+				__warn "gallery entry for variant %s failed (continuing)" "$variant"
+				continue
+			fi
 		fi
 	done
 
@@ -932,6 +933,35 @@ function generate_captioned_image() {
 	fi
 
 	__success "… done!"
+}
+
+# ---------------------------------------------------------------------------
+# create a symlink from a source file to a link path.
+# Returns 0 on success or if source is missing, 1 on failure.
+# ---------------------------------------------------------------------------
+function create_link() {
+	local source_path="$1"
+	local link_target="$2"
+	local description="$3"
+
+	if [[ ! -f "$source_path" ]]; then
+		return 0
+	fi
+
+	local relative
+	relative="${source_path#"$__script_path"}"
+	relative="$(__normalize_path_slashes "$relative")"
+	__verbose "Linking %s %s->%s" "$description" "$relative" "$link_target"
+
+	local traversal
+	traversal="$(__to_path_traversal "$link_target")"
+	local status=0
+	(cd "$(dirname -- "$link_target")" && __replace_symlink --force --symbolic -- "$traversal/$relative" "$(basename -- "$link_target")") || status="$(__abort_on_interrupt "$?")"
+	if (( status != 0 )); then
+		__warn "Cannot link %s %s (continuing)" "$description" "$source_path"
+		return 1
+	fi
+	return 0
 }
 
 function generate_gallery_overview() {
