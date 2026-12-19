@@ -25,6 +25,7 @@ function local_exit_failsafe() { __exit_failsafe; exit 1; }
 build_for_language=""
 measured_ppi=0
 abort_generation=false
+current_error=""
 
 # script task start
 
@@ -69,10 +70,6 @@ function measure_ppi_from_image() {
 
 	if [[ -n "$current_error" ]]; then
 		__warn "magick wasn't quiet – treated as an error: %s" "$current_error"
-		return 1
-	fi
-
-	if [[ -n "$current_error" ]]; then
 		return 1
 	fi
 
@@ -748,6 +745,7 @@ function generate_captioned_image() {
 
 		resize_source_to_path "$input_full_file_path" "$measurement_temporary_file" "$output_image_size1" "$output_image_size2" "$compression" "$engine_use_pando" "$srgb_profile" || return $?
 
+		measured_ppi=""
 		measure_ppi_from_image "$measurement_temporary_file" || return $?
 		ppi="$measured_ppi"
 
@@ -762,6 +760,7 @@ function generate_captioned_image() {
 			ppi="$(bc <<< "scale=0; $ppi * $quality_scale_factor")"
 		fi
 	else
+		measured_ppi=""
 		measure_ppi_from_image "$variant_100_path" || return $?
 		ppi="$measured_ppi"
 
@@ -904,14 +903,15 @@ function generate_captioned_image() {
 		fi
 		rm -- "$output_directory/configuration/invalid"
 
-		generate_gallery_overview "$captioned_images_directory/$id.odt"
+		generate_gallery_overview "$captioned_images_directory/$id.odt" "$id"
 	fi
 
-	__success "… done!\n "
+	__success "… done!"
 }
 
 function generate_gallery_overview() {
 	local gallery_file="$1"
+	local id="$2"
 
 	if [[ -z "$gallery_xml" ]]; then
 		__info "No gallery entries, skipped to write gallery file: %s" "$gallery_file"
@@ -1140,6 +1140,7 @@ function generate_captioned_images() {
 		current_error=""
 		if ! generate_captioned_image "${captioned_ids["$i"]}" "${captioned_titles["$i"]}" "${captioned_local_paths["$i"]}" "${captioned_variants["$i"]}"; then
 			[[ -n "$current_error" ]] && __warn "Internal message: %s" "$current_error"
+			current_error=""
 		fi
 
 		if $abort_generation; then
