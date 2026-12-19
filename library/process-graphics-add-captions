@@ -12,6 +12,8 @@ source -- "./$__ex10dead_book_package_path/library/utilities/utilities" || exit 
 
 # configuration end
 
+function local_exit_failsafe() { __exit_failsafe; exit 1; }
+
 # Small-image quality gate (higher fidelity, same physical size)
 # 1450 px was chosen so a small source (roughly 700-900 px on the short side)
 # is scaled up by about 2x. That gives the caption enough pixels to stay
@@ -19,8 +21,6 @@ source -- "./$__ex10dead_book_package_path/library/utilities/utilities" || exit 
 # the resulting file size reasonable. It is a quality target, not derived
 # from page dimensions.
 small_dimension_target_size=1450
-
-function local_exit_failsafe() { __exit_failsafe; exit 1; }
 
 build_for_language=""
 measured_ppi=0
@@ -432,6 +432,7 @@ function render_and_composite_caption() {
 
 # ---------------------------------------------------------------------------
 # process one variant. PPI is already known (measured before the loop).
+# quality_scale_factor is the effective scale (small-image gate * rescale_all).
 # ---------------------------------------------------------------------------
 function process_one_variant() {
 	local id="$1"
@@ -450,7 +451,7 @@ function process_one_variant() {
 	local inch_in_mm="${14}"
 	local srgb_profile="${15}"
 	local text_font_full_file_path="${16}"
-	local quality_scale_factor="${17:-1}"
+	local effective_scale_factor="${17:-1}"
 	local write_without_caption_only="${18:-false}"
 
 	__info "Writing captioned image variant %s to path: %s" "$variant" "$output_full_file_path"
@@ -462,16 +463,18 @@ function process_one_variant() {
 
 	local output_image_size1
 	local output_image_size2
-	if (( quality_scale_factor > 1 )); then
+	# Absolute pixel targets whenever the effective scale is not exactly 1
+	# (covers upscale, downscale such as 0.5, and combined factors).
+	if [[ "$(bc <<< "$effective_scale_factor != 1")" == "1" ]]; then
 		local target_w
-		target_w="$(bc <<< "scale=0; $base_resized_width * $variant / 100")"
+		target_w="$(bc <<< "scale=0; $base_resized_width * $variant / 100 + 0.5")"
 		(( target_w < 1 )) && target_w=1
 		output_image_size1="${target_w}x"
 		output_image_size2="${target_w}x"
 	elif $experiment_use_absolute_target_width; then
 		# Experiment: force exact pre-computed width so measured PPI matches the file
 		local target_w
-		target_w="$(bc <<< "scale=0; $base_resized_width * $variant / 100")"
+		target_w="$(bc <<< "scale=0; $base_resized_width * $variant / 100 + 0.5")"
 		(( target_w < 1 )) && target_w=1
 		output_image_size1="${target_w}x"
 		output_image_size2="${target_w}x"
@@ -658,7 +661,7 @@ function generate_captioned_image() {
 		if ! $cache_is_invalid && [[ -f "$cache_file" ]]; then
 			cached_caption_text="$(cat -- "$cache_file")"
 
-			local cache_value="${caption_text}|${variants}|${default_font_size}|${default_output_image_size_in_pixels_x}|${default_output_image_size_in_pixels_y}|${line_scale_factor}|${font_size_caption_height_ratio_scale_factor}|${font_size_caption_height_ratio_scale_factor_fine}|${engine_use_pando}|${automatically_wrap_long_lines}"
+			local cache_value="${caption_text}|${variants}|${default_font_size}|${default_output_image_size_in_pixels_x}|${default_output_image_size_in_pixels_y}|${line_scale_factor}|${font_size_caption_height_ratio_scale_factor}|${font_size_caption_height_ratio_scale_factor_fine}|${engine_use_pando}|${automatically_wrap_long_lines}|${enable_small_image_quality_gate}|${enable_rescale_all}|${rescale_target}"
 
 			if [[ "$cached_caption_text" == "$cache_value" ]]; then
 				__verbose "Notice: caption for graphics %s did not change, skipping generation" "$id"
@@ -734,9 +737,8 @@ function generate_captioned_image() {
 		base_resized_width="$image_width"
 	fi
 
-	# Higher fidelity for small images when the gate is enabled.
-	# Scale factor is computed so the smaller side reaches small_dimension_target_size.
-	# PPI is later multiplied by the same factor so physical size stays unchanged.
+	# Small-image quality gate. Factor is integer ceil so the short side
+	# reaches small_dimension_target_size. Applied later via the effective factor.
 	local quality_scale_factor=1
 	if $enable_small_image_quality_gate; then
 		local minimum_dimension
@@ -748,16 +750,42 @@ function generate_captioned_image() {
 		if (( minimum_dimension > 0 && minimum_dimension < small_dimension_target_size )); then
 			# Scale factor = ceil(small_dimension_target_size / minimum_dimension). Examples for target=1450: 900px→2×, 700px→3×, 400px→4×, 200px→8×, 100px→15×, 50px→29×.
 			quality_scale_factor="$(bc <<< "scale=0; ($small_dimension_target_size + $minimum_dimension - 1) / $minimum_dimension")"
-			(( quality_scale_factor < 1 )) && quality_scale_factor=1
-			base_resized_width="$(bc <<< "scale=0; $base_resized_width * $quality_scale_factor")"
+			if [[ "$(bc <<< "$quality_scale_factor < 1")" == "1" ]]; then
+				quality_scale_factor=1
+			fi
 		fi
 	fi
 
-	# Measure PPI. When the quality gate is active always measure from a fresh
-	# temporary resized to the same scaled size the variants will use, so the
-	# subsequent division by quality_scale_factor stays consistent.
+	# Rescale-all: a constant factor applied to every source image.
+	# Fractional values including 0.5 are supported. Combined with the
+	# small-image gate by multiplication; either feature may be off.
+	local rescale_factor=1
+	if $enable_rescale_all; then
+		if [[ "$(bc <<< "$rescale_target <= 0")" == "1" ]]; then
+			__warn "rescale_target must be positive (got %s), ignoring rescale_all" "$rescale_target"
+		else
+			rescale_factor="$rescale_target"
+		fi
+	fi
+
+	local effective_scale_factor
+	effective_scale_factor="$(bc <<< "scale=4; $quality_scale_factor * $rescale_factor")"
+
+	# Apply the combined factor once to the base width. Physical size stays
+	# the same because PPI is multiplied by the same factor below.
+	if [[ "$(bc <<< "$effective_scale_factor != 1")" == "1" ]]; then
+		base_resized_width="$(bc <<< "scale=0; $base_resized_width * $effective_scale_factor + 0.5")"
+		(( base_resized_width < 1 )) && base_resized_width=1
+	fi
+
+	# Measure PPI. When any scale is active always measure from a fresh
+	# temporary at the unscaled geometry, then multiply by the effective factor
+	# so the subsequent division stays consistent for upscale and downscale.
 	local ppi=""
-	if (( quality_scale_factor > 1 )) || [[ ! -f "$variant_100_path" ]]; then
+	local scale_is_active=false
+	[[ "$(bc <<< "$effective_scale_factor != 1")" == "1" ]] && scale_is_active=true
+
+	if $scale_is_active || [[ ! -f "$variant_100_path" ]]; then
 		local measurement_temporary_file
 		measurement_temporary_file="$(__create_temporary_file)"
 		local output_image_size1
@@ -784,9 +812,10 @@ function generate_captioned_image() {
 		fi
 
 		# Temporary measurement file is left on disk (original policy for measurement temps).
-		if (( quality_scale_factor > 1 )); then
-			# Raise PPI so the larger pixel image displays at the original physical size
-			ppi="$(bc <<< "scale=0; $ppi * $quality_scale_factor")"
+		if $scale_is_active; then
+			# Raise or lower PPI so the scaled pixel image displays at the original physical size
+			ppi="$(bc <<< "scale=0; $ppi * $effective_scale_factor + 0.5")"
+			(( ppi < 1 )) && ppi=1
 		fi
 	else
 		measured_ppi=""
@@ -806,7 +835,7 @@ function generate_captioned_image() {
 #		local real_width_temporary
 #		real_width_temporary="$(__create_temporary_file)"
 #		local real_size1 real_size2
-#		if (( quality_scale_factor > 1 )); then
+#		if [[ "$(bc <<< "$effective_scale_factor != 1")" == "1" ]]; then
 #			local target_w
 #			target_w="$(bc <<< "scale=0; $base_resized_width")"
 #			(( target_w < 1 )) && target_w=1
@@ -879,7 +908,7 @@ function generate_captioned_image() {
 		fi
 
 		if ! $skip_generation; then
-			if ! process_one_variant "$id" "$variant" "$input_full_file_path" "$output_full_file_path" "$base_resized_width" "$caption_text_working_copy" "$ppi" "$engine_use_pando" "$automatically_wrap_long_lines" "$quick_compression" "$default_font_size" "$default_output_image_size_in_pixels_x" "$default_output_image_size_in_pixels_y" "$inch_in_mm" "$srgb_profile" "$text_font_full_file_path" "$quality_scale_factor" "$write_without_caption_only"; then
+			if ! process_one_variant "$id" "$variant" "$input_full_file_path" "$output_full_file_path" "$base_resized_width" "$caption_text_working_copy" "$ppi" "$engine_use_pando" "$automatically_wrap_long_lines" "$quick_compression" "$default_font_size" "$default_output_image_size_in_pixels_x" "$default_output_image_size_in_pixels_y" "$inch_in_mm" "$srgb_profile" "$text_font_full_file_path" "$effective_scale_factor" "$write_without_caption_only"; then
 				__warn "variant %s failed. Skipped generating captioned images for source image %s" "$variant" "$id"
 				return 0
 			fi
@@ -919,7 +948,7 @@ function generate_captioned_image() {
 
 	if ! $skip_generation; then
 		caption_text_working_copy="Bild $id${processed_caption_text//"#"/$'\n'}"
-		local cache_value="${caption_text_working_copy}|${variants}|${default_font_size}|${default_output_image_size_in_pixels_x}|${default_output_image_size_in_pixels_y}|${line_scale_factor}|${font_size_caption_height_ratio_scale_factor}|${font_size_caption_height_ratio_scale_factor_fine}|${engine_use_pando}|${automatically_wrap_long_lines}"
+		local cache_value="${caption_text_working_copy}|${variants}|${default_font_size}|${default_output_image_size_in_pixels_x}|${default_output_image_size_in_pixels_y}|${line_scale_factor}|${font_size_caption_height_ratio_scale_factor}|${font_size_caption_height_ratio_scale_factor_fine}|${engine_use_pando}|${automatically_wrap_long_lines}|${enable_small_image_quality_gate}|${enable_rescale_all}|${rescale_target}"
 
 		echo "$cache_value" >| "$cache_file"
 		status=0
@@ -1043,6 +1072,8 @@ function generate_captioned_images() {
 	automatically_wrap_long_lines=false
 	engine_use_pando=false
 	enable_small_image_quality_gate=false
+	enable_rescale_all=false
+	rescale_target=1
 	experiment_use_absolute_target_width=false
 	select_id=""
 	build_for_language=""
@@ -1095,6 +1126,23 @@ function generate_captioned_images() {
 			shift ||__expression_may_fail
 		elif [[ "$1" == "--enable-small-image-quality-gate" ]]; then
 			enable_small_image_quality_gate=true
+			shift ||__expression_may_fail
+		elif [[ "$1" == "--enable-rescale-all" ]]; then
+			enable_rescale_all=true
+			shift ||__expression_may_fail
+		elif [[ "$1" == "--rescale-target" ]]; then
+			if [[ -z "${2-}" || "$2" == --* ]]; then
+				__error "%s requires a positive number" "$1"
+				local_exit_failsafe
+			fi
+			rescale_target="$2"
+			shift 2 ||__expression_may_fail
+		elif [[ "$1" == "--rescale-target="* ]]; then
+			rescale_target="${1#"--rescale-target="}"
+			if [[ -z "$rescale_target" ]]; then
+				__error "--rescale-target requires a positive number"
+				local_exit_failsafe
+			fi
 			shift ||__expression_may_fail
 		elif [[ "$1" == "--automatically-wrap-long-lines" ]]; then
 			automatically_wrap_long_lines=true
@@ -1155,7 +1203,7 @@ function generate_captioned_images() {
 		load_configuration_file "$configuration_file"
 	done
 
-	__debug "enable_small_image_quality_gate=$enable_small_image_quality_gate page_height_mm=$page_height_mm page_width_mm=$page_width_mm expected_bleed_in_mm=$expected_bleed_in_mm"
+	__debug "enable_small_image_quality_gate=$enable_small_image_quality_gate enable_rescale_all=$enable_rescale_all rescale_target=$rescale_target page_height_mm=$page_height_mm page_width_mm=$page_width_mm expected_bleed_in_mm=$expected_bleed_in_mm"
 
 	__heading "Parsing sources"
 	__info "Parsing path %s…" "$bibliography_sources_path"
