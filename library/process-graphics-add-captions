@@ -24,6 +24,7 @@ function local_exit_failsafe() { __exit_failsafe; exit 1; }
 
 build_for_language=""
 measured_ppi=0
+abort_generation=false
 
 # script task start
 
@@ -76,6 +77,9 @@ function measure_ppi_from_image() {
 	fi
 
 	measured_width="$stdout"
+	if [[ -z "$measured_width" ]]; then
+		return 1
+	fi
 
 	measured_ppi="$(bc <<< "scale=33; $measured_width / $din_a4_ideal_x * $inch_in_mm")"
 	measured_ppi="$(printf '%.0f' "$measured_ppi")"
@@ -99,6 +103,9 @@ function append_gallery_entry() {
 	read -r gallery_width gallery_height <<< "$(magick identify -regard-warnings -format '%w %h' "$output_full_file_path")" || status="$(__abort_on_interrupt "$?")"
 	if (( status != 0 )); then
 		return "$status"
+	fi
+	if [[ -z "$gallery_width" || -z "$gallery_height" ]]; then
+		return 1
 	fi
 
 	local gallery_width_in_millimeters gallery_height_in_millimeters
@@ -368,10 +375,11 @@ function render_and_composite_caption() {
 
 	local rendered_height
 	rendered_height="$(magick identify -regard-warnings -format '%h' "png:$caption_temporary_file")" || status="$(__abort_on_interrupt "$?")"
-	if (( status != 0 )); then
+	if (( status != 0 )) || [[ -z "$rendered_height" ]]; then
 		[[ -f "$caption_temporary_file" ]] && rm -- "$caption_temporary_file"
 		return "$status"
 	fi
+
 	local caption_height="$((rendered_height + 8))"
 
 	status=0
@@ -652,7 +660,7 @@ function generate_captioned_image() {
 	(cd "$(dirname -- "$link_file")" && __replace_symlink --force --symbolic -- "$traversal/$relative_path" "$(basename -- "$link_file")") || status="$(__abort_on_interrupt "$?")"
 
 	if (( status != 0 )); then
-		__error "Cannot link %s->%s!" "$relative_path" "$link_file"
+		__warn "Cannot link %s->%s!" "$relative_path" "$link_file"
 		return "$status"
 	fi
 
@@ -661,8 +669,12 @@ function generate_captioned_image() {
 	width_and_height="$(magick identify -regard-warnings -format "%w %h" "$input_full_file_path")" || status="$(__abort_on_interrupt "$?")"
 
 	if (( status != 0 )); then
-		__error "Error on reading image %s" "$input_full_file_path"
+		__warn "Error on reading image %s" "$input_full_file_path"
 		return "$status"
+	fi
+
+	if [[ -z "$width_and_height" ]]; then
+		return 1
 	fi
 
 	local image_width image_height
@@ -804,6 +816,7 @@ function generate_captioned_image() {
 	for variant in $variants_to_process; do
 		if $__interrupted; then
 			__interrupted=false
+			abort_generation=true
 			__info "CTRL+C received, exiting."
 			return 1
 		fi
@@ -849,6 +862,7 @@ function generate_captioned_image() {
 
 		if $__interrupted; then
 			__interrupted=false
+			abort_generation=true
 			__info "CTRL+C received, exiting."
 			return 1
 		fi
@@ -1109,13 +1123,18 @@ function generate_captioned_images() {
 	for i in "${!captioned_local_paths[@]}"; do
 		if $__interrupted; then
 			__interrupted=false
+			abort_generation=true
 			__info "CTRL+C received, exiting."
 			return 1
 		fi
 
 		current_error=""
 		if ! generate_captioned_image "${captioned_ids["$i"]}" "${captioned_titles["$i"]}" "${captioned_local_paths["$i"]}" "${captioned_variants["$i"]}"; then
-			__warn "Internal message: %s" "$current_error"
+			[[ -n "$current_error" ]] && __warn "Internal message: %s" "$current_error"
+		fi
+
+		if $abort_generation; then
+			return 1
 		fi
 	done
 }
