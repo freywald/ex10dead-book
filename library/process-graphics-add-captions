@@ -158,6 +158,7 @@ function prepare_caption_text_for_variant() {
 	else
 		caption_text_working_copy="Bild $id"
 	fi
+
 	printf '%s\n' "$caption_text_working_copy"
 }
 
@@ -471,13 +472,13 @@ function process_one_variant() {
 		(( target_w < 1 )) && target_w=1
 		output_image_size1="${target_w}x"
 		output_image_size2="${target_w}x"
-	elif $experiment_use_absolute_target_width; then
-		# Experiment: force exact pre-computed width so measured PPI matches the file
-		local target_w
-		target_w="$(bc <<< "scale=0; $base_resized_width * $variant / 100 + 0.5")"
-		(( target_w < 1 )) && target_w=1
-		output_image_size1="${target_w}x"
-		output_image_size2="${target_w}x"
+#	elif $experiment_use_absolute_target_width; then
+#		# Experiment: force exact pre-computed width so measured PPI matches the file
+#		local target_w
+#		target_w="$(bc <<< "scale=0; $base_resized_width * $variant / 100 + 0.5")"
+#		(( target_w < 1 )) && target_w=1
+#		output_image_size1="${target_w}x"
+#		output_image_size2="${target_w}x"
 	else
 		output_image_size1="x${default_output_image_size_in_pixels_y}>"
 		output_image_size2="%[fx: (%[w] * 0.01 * $variant) ]x,${default_output_image_size_in_pixels_y}>"
@@ -1074,7 +1075,7 @@ function generate_captioned_images() {
 	enable_small_image_quality_gate=false
 	enable_rescale_all=false
 	rescale_target=1
-	experiment_use_absolute_target_width=false
+	#experiment_use_absolute_target_width=false
 	select_id=""
 	build_for_language=""
 	configuration_files=()
