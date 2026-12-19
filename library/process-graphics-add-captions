@@ -211,6 +211,7 @@ function check_input_image_validity() {
 
 # ---------------------------------------------------------------------------
 # check cache validity. Returns 0 if valid, 1 if invalid (or error).
+# Also verifies the without-caption companion of variant 100.
 # ---------------------------------------------------------------------------
 function check_cache_validity() {
 	local id="$1"
@@ -222,7 +223,7 @@ function check_cache_validity() {
 
 	if [[ -f "$output_directory/configuration/invalid" ]]; then
 		__info "Cache for graphics #%s is invalid, recreating captions." "$id"
-		echo "INVALID" >> "$output_directory/configuration/cache"
+		echo "INVALID" >> "$cache_file"
 		touch -- "$output_directory/configuration/invalid"
 		return 1
 	fi
@@ -240,16 +241,17 @@ function check_cache_validity() {
 
 		if [[ "$file_modified_time" != "$cached_last_modified_at" ]]; then
 			__info "graphics #%s has been modified, invalidating caches." "$id"
-			echo "INVALID" >> "$output_directory/configuration/cache"
+			echo "INVALID" >> "$cache_file"
 			touch -- "$output_directory/configuration/invalid"
 			return 1
 		fi
 	else
-		echo "INVALID" >> "$output_directory/configuration/cache"
+		echo "INVALID" >> "$cache_file"
 		touch -- "$output_directory/configuration/invalid"
 		return 1
 	fi
 
+	local variant
 	for variant in $variants; do
 		local check_path
 		if (( variant == 100 )); then
@@ -258,24 +260,46 @@ function check_cache_validity() {
 			check_path="$output_directory/$image_file_name_without_extension.captioned.$variant.png"
 		fi
 
-		if [[ -f "$check_path" ]]; then
-			local status=0
-			magick identify -regard-warnings "$check_path" >"/dev/null" || status="$(__abort_on_interrupt "$?")"
-			if (( status != 0 )); then
-				__warn "Image %s is invalid!" "$check_path"
-				__info "Cache for graphics #%s is invalid, recreating captions." "$id"
-				echo "INVALID" >> "$output_directory/configuration/cache"
-				touch -- "$output_directory/configuration/invalid"
-				rm -rf "$check_path" ||:
-				return 1
-			fi
-		else
-			__info "Cache for graphics #%s is invalid, recreating captions." "$id"
-			echo "INVALID" >> "$output_directory/configuration/cache"
-			touch -- "$output_directory/configuration/invalid"
+		if ! check_one_output_file "$id" "$output_directory" "$check_path" "$cache_file"; then
 			return 1
 		fi
 	done
+
+	local without_caption_path="$output_directory/$image_file_name_without_extension.without-caption.png"
+	if ! check_one_output_file "$id" "$output_directory" "$without_caption_path" "$cache_file"; then
+		return 1
+	fi
+
+	return 0
+}
+
+# ---------------------------------------------------------------------------
+# check a single output file. Returns 0 if present and valid, 1 if missing
+# or invalid (and marks the cache invalid).
+# ---------------------------------------------------------------------------
+function check_one_output_file() {
+	local id="$1"
+	local output_directory="$2"
+	local check_path="$3"
+	local cache_file="$4"
+
+	if [[ ! -f "$check_path" ]]; then
+		__info "Cache for graphics #%s is invalid, recreating captions." "$id"
+		echo "INVALID" >> "$cache_file"
+		touch -- "$output_directory/configuration/invalid"
+		return 1
+	fi
+
+	local status=0
+	magick identify -regard-warnings "$check_path" >"/dev/null" || status="$(__abort_on_interrupt "$?")"
+	if (( status != 0 )); then
+		__warn "Image %s is invalid!" "$check_path"
+		__info "Cache for graphics #%s is invalid, recreating captions." "$id"
+		echo "INVALID" >> "$cache_file"
+		touch -- "$output_directory/configuration/invalid"
+		rm -rf "$check_path" ||:
+		return 1
+	fi
 
 	return 0
 }
@@ -485,6 +509,7 @@ function process_one_variant() {
 		local without_caption_path="${output_full_file_path%.captioned.png}.without-caption.png"
 		if ! cp -- "$output_full_file_path" "$without_caption_path"; then
 			__warn "failed to copy without-caption version for %s" "$output_full_file_path"
+			return 1
 		fi
 		__verbose "Wrote without-caption image to %s" "$without_caption_path"
 	fi
