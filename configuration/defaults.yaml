@@ -23,6 +23,8 @@ captions:
     bibliography_name: "captioned-images"
     bibliography_sources_path: "Bibliographies/captioned-images/"
     enable_small_image_quality_gate: true
+    enable_rescale_all: false
+    rescale_all_factor: 1
 
 pdf:
     metadata_file: "configuration/pdf-metadata.json"

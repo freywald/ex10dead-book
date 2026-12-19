@@ -90,6 +90,12 @@ load_configuration_file() {
 	if jq --exit-status '.captions | has("enable_small_image_quality_gate")' <<<"$json" >"/dev/null"; then
 		enable_small_image_quality_gate="$(jq --raw-output '.captions.enable_small_image_quality_gate' <<<"$json")"
 	fi
+	if jq --exit-status '.captions | has("enable_rescale_all")' <<<"$json" >"/dev/null"; then
+		enable_rescale_all="$(jq --raw-output '.captions.enable_rescale_all' <<<"$json")"
+	fi
+	if jq --exit-status '.captions | has("rescale_all_factor")' <<<"$json" >"/dev/null"; then
+		rescale_all_factor="$(jq --raw-output '.captions.rescale_all_factor' <<<"$json")"
+	fi
 
 	# pdf
 	if jq --exit-status '.pdf | has("metadata_file")' <<<"$json" >"/dev/null"; then

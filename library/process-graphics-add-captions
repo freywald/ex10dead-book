@@ -759,17 +759,17 @@ function generate_captioned_image() {
 	# Rescale-all: a constant factor applied to every source image.
 	# Fractional values including 0.5 are supported. Combined with the
 	# small-image gate by multiplication; either feature may be off.
-	local rescale_factor=1
+	local rescale_all_factor=1
 	if $enable_rescale_all; then
 		if [[ "$(bc <<< "$rescale_target <= 0")" == "1" ]]; then
 			__warn "rescale_target must be positive (got %s), ignoring rescale_all" "$rescale_target"
 		else
-			rescale_factor="$rescale_target"
+			rescale_all_factor="$rescale_target"
 		fi
 	fi
 
 	local effective_scale_factor
-	effective_scale_factor="$(bc <<< "scale=4; $quality_scale_factor * $rescale_factor")"
+	effective_scale_factor="$(bc <<< "scale=4; $quality_scale_factor * $rescale_all_factor")"
 
 	# Apply the combined factor once to the base width. Physical size stays
 	# the same because PPI is multiplied by the same factor below.
