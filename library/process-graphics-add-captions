@@ -744,11 +744,12 @@ function generate_captioned_image() {
 		fi
 	else
 		measure_ppi_from_image "$variant_100_path" || return $?
+		ppi="$measured_ppi"
+
 		if [[ -z "$ppi" ]]; then
 			__warn "ppi is empty, very wrong and bad, skipping caption generation…"
 			return 1
 		fi
-		ppi="$measured_ppi"
 	fi
 
 #	# Experiment: measure the real width of a variant-100 resize once and
