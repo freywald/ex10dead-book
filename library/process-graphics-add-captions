@@ -23,6 +23,7 @@ small_dimension_target_size=1450
 function local_exit_failsafe() { __exit_failsafe; exit 1; }
 
 build_for_language=""
+measured_ppi=0
 
 # script task start
 
@@ -48,14 +49,36 @@ function measure_ppi_from_image() {
 	local image_path="$1"
 	local status=0
 	local measured_width
-	measured_width="$(magick identify -format '%w' "$image_path")" || status="$(__abort_on_interrupt "$?")"
+	local stdout stderr
+	local stderr_file
+
+	stderr_file="$(__create_temporary_file)"
+
+	stdout="$(magick identify -regard-warnings -format '%w' "$image_path" 2>|"$stderr_file")" || status="$(__abort_on_interrupt "$?")"
+	current_error="$(cat -- "$stderr_file")"
+	[[ -f "$stderr_file" ]] && rm -- "$stderr_file"
+
 	if (( status != 0 )); then
 		return "$status"
 	fi
-	local ppi_value
-	ppi_value="$(bc <<< "scale=33; $measured_width / $din_a4_ideal_x * $inch_in_mm")"
-	ppi_value="$(printf '%.0f' "$ppi_value")"
-	printf '%s\n' "$ppi_value"
+	if [[ "$current_error" == *iCCP* ]]; then
+		__warn "iCCP warning from magick: %s" "$current_error"
+		return 1
+	fi
+
+	if [[ -n "$current_error" ]]; then
+		__warn "magick wasn't quiet – treated as an error: %s" "$current_error"
+		return 1
+	fi
+
+	if [[ -n "$current_error" ]]; then
+		return 1
+	fi
+
+	measured_width="$stdout"
+
+	measured_ppi="$(bc <<< "scale=33; $measured_width / $din_a4_ideal_x * $inch_in_mm")"
+	measured_ppi="$(printf '%.0f' "$measured_ppi")"
 }
 
 # ---------------------------------------------------------------------------
@@ -73,7 +96,7 @@ function append_gallery_entry() {
 
 	local status=0
 	local gallery_width gallery_height
-	read -r gallery_width gallery_height <<< "$(magick identify -format '%w %h' "$output_full_file_path")" || status="$(__abort_on_interrupt "$?")"
+	read -r gallery_width gallery_height <<< "$(magick identify -regard-warnings -format '%w %h' "$output_full_file_path")" || status="$(__abort_on_interrupt "$?")"
 	if (( status != 0 )); then
 		return "$status"
 	fi
@@ -166,6 +189,22 @@ function remove_unused_variants() {
 	done
 }
 
+function check_input_image_validity() {
+	local input_full_file_path="$1"
+	local output_directory="$2"
+
+	local status=0
+	magick identify -regard-warnings "$input_full_file_path" >"/dev/null" || status="$(__abort_on_interrupt "$?")"
+	if (( status != 0 )); then
+		__warn "Input image %s is invalid!" "$input_full_file_path"
+		echo "INVALID" >> "$output_directory/configuration/cache"
+		touch -- "$output_directory/configuration/invalid"
+		return 1
+	fi
+
+	return 0
+}
+
 # ---------------------------------------------------------------------------
 # check cache validity. Returns 0 if valid, 1 if invalid (or error).
 # ---------------------------------------------------------------------------
@@ -177,12 +216,11 @@ function check_cache_validity() {
 	local image_file_name_without_extension="$5"
 	local cache_file="$6"
 
-	local cache_is_invalid=false
 	if [[ -f "$output_directory/configuration/invalid" ]]; then
 		__info "Cache for graphics #%s is invalid, recreating captions." "$id"
 		echo "INVALID" >> "$output_directory/configuration/cache"
 		touch -- "$output_directory/configuration/invalid"
-		cache_is_invalid=true
+		return 1
 	fi
 
 	if [[ -f "$output_directory/configuration/last_modified_at" ]]; then
@@ -198,49 +236,42 @@ function check_cache_validity() {
 
 		if [[ "$file_modified_time" != "$cached_last_modified_at" ]]; then
 			__info "graphics #%s has been modified, invalidating caches." "$id"
-			cache_is_invalid=true
 			echo "INVALID" >> "$output_directory/configuration/cache"
 			touch -- "$output_directory/configuration/invalid"
+			return 1
 		fi
 	else
-		cache_is_invalid=true
 		echo "INVALID" >> "$output_directory/configuration/cache"
 		touch -- "$output_directory/configuration/invalid"
+		return 1
 	fi
 
-	if ! $cache_is_invalid; then
-		for variant in $variants; do
-			local check_path
-			if (( variant == 100 )); then
-				check_path="$output_directory/$image_file_name_without_extension.captioned.png"
-			else
-				check_path="$output_directory/$image_file_name_without_extension.captioned.$variant.png"
-			fi
+	for variant in $variants; do
+		local check_path
+		if (( variant == 100 )); then
+			check_path="$output_directory/$image_file_name_without_extension.captioned.png"
+		else
+			check_path="$output_directory/$image_file_name_without_extension.captioned.$variant.png"
+		fi
 
-			if [[ -f "$check_path" ]]; then
-				local status=0
-				magick identify -regard-warnings "$check_path" >"/dev/null" || status="$(__abort_on_interrupt "$?")"
-				if (( status != 0 )); then
-					cache_is_invalid=true
-					__warn "Image %s is invalid!" "$check_path"
-					__info "Cache for graphics #%s is invalid, recreating captions." "$id"
-					echo "INVALID" >> "$output_directory/configuration/cache"
-					touch -- "$output_directory/configuration/invalid"
-					break
-				fi
-			else
-				cache_is_invalid=true
+		if [[ -f "$check_path" ]]; then
+			local status=0
+			magick identify -regard-warnings "$check_path" >"/dev/null" || status="$(__abort_on_interrupt "$?")"
+			if (( status != 0 )); then
+				__warn "Image %s is invalid!" "$check_path"
 				__info "Cache for graphics #%s is invalid, recreating captions." "$id"
 				echo "INVALID" >> "$output_directory/configuration/cache"
 				touch -- "$output_directory/configuration/invalid"
-				break
+				return 1
 			fi
-		done
-	fi
+		else
+			__info "Cache for graphics #%s is invalid, recreating captions." "$id"
+			echo "INVALID" >> "$output_directory/configuration/cache"
+			touch -- "$output_directory/configuration/invalid"
+			return 1
+		fi
+	done
 
-	if $cache_is_invalid; then
-		return 1
-	fi
 	return 0
 }
 
@@ -257,16 +288,27 @@ function resize_source_to_path() {
 	local srgb_profile="$7"
 
 	local status=0
-
+	local magick_output
 	if $engine_use_pando; then
 		$__debug && set -x
-		magick -units "PixelsPerInch" "$input_full_file_path" $compression -profile "$srgb_profile" -alpha "off" -resize "$output_image_size1" -resize "$output_image_size2" "$destination_path" || status="$(__abort_on_interrupt "$?")"
+		magick_output="$(magick -regard-warnings -units "PixelsPerInch" "$input_full_file_path" $compression -profile "$srgb_profile" -alpha "off" -resize "$output_image_size1" -resize "$output_image_size2" "$destination_path" 2>&1)" || status="$(__abort_on_interrupt "$?")"
 		$__debug && set +x
 	else
 		$__debug && set -x
-		magick -units "PixelsPerInch" "$input_full_file_path" $compression -resize "$output_image_size1" -resize "$output_image_size2" "$destination_path" || status="$(__abort_on_interrupt "$?")"
+		magick_output="$(magick -regard-warnings -units "PixelsPerInch" "$input_full_file_path" $compression -resize "$output_image_size1" -resize "$output_image_size2" "$destination_path" 2>&1)" || status="$(__abort_on_interrupt "$?")"
 		$__debug && set +x
 	fi
+
+	if [[ "$magick_output" == *iCCP* ]]; then
+		__warn "iCCP warning from magick: %s" "$magick_output"
+		return 1
+	fi
+
+	if [[ -n "$magick_output" ]]; then
+		__warn "magick wasn't quiet – treated as an error: %s" "$magick_output"
+		return 1
+	fi
+
 	return "$status"
 }
 
@@ -304,10 +346,9 @@ function render_and_composite_caption() {
 	local text_font_for_caption="$__ex10dead_book_package_path/$text_font_full_file_path"
 	local status=0
 
-	__debug "caption_text_working_copy=%s" "$caption_text_working_copy"
 	if $engine_use_pando; then
 		$__debug && set -x
-		magick -background "white" -fill "black" -size "${variant_width}x" -gravity "center" -define "pango:align=center" -pointsize "$pango_font_size" -font "OpenSans Regular" pango:"$caption_text_working_copy" "png:$caption_temporary_file" || status="$(__abort_on_interrupt "$?")"
+		magick -regard-warnings -background "white" -fill "black" -size "${variant_width}x" -gravity "center" -define "pango:align=center" -pointsize "$pango_font_size" -font "OpenSans Regular" pango:"$caption_text_working_copy" "png:$caption_temporary_file" || status="$(__abort_on_interrupt "$?")"
 		$__debug && set +x
 	else
 		local text_format
@@ -317,7 +358,7 @@ function render_and_composite_caption() {
 			text_format="label"
 		fi
 		$__debug && set -x
-		magick -background "white" -fill "black" -size "${variant_width}x" -font "$text_font_for_caption" -pointsize "$font_size" -gravity "center" "${text_format}:$caption_text_working_copy" "png:$caption_temporary_file" || status="$(__abort_on_interrupt "$?")"
+		magick -regard-warnings -background "white" -fill "black" -size "${variant_width}x" -font "$text_font_for_caption" -pointsize "$font_size" -gravity "center" "${text_format}:$caption_text_working_copy" "png:$caption_temporary_file" || status="$(__abort_on_interrupt "$?")"
 		$__debug && set +x
 	fi
 	if (( status != 0 )); then
@@ -326,7 +367,7 @@ function render_and_composite_caption() {
 	fi
 
 	local rendered_height
-	rendered_height="$(magick identify -format '%h' "png:$caption_temporary_file")" || status="$(__abort_on_interrupt "$?")"
+	rendered_height="$(magick identify -regard-warnings -format '%h' "png:$caption_temporary_file")" || status="$(__abort_on_interrupt "$?")"
 	if (( status != 0 )); then
 		[[ -f "$caption_temporary_file" ]] && rm -- "$caption_temporary_file"
 		return "$status"
@@ -334,14 +375,25 @@ function render_and_composite_caption() {
 	local caption_height="$((rendered_height + 8))"
 
 	status=0
+	local magick_output
 	if $engine_use_pando; then
 		$__debug && set -x
-		magick -units "PixelsPerInch" "$output_full_file_path" $compression -profile "$srgb_profile" -gravity "south" -background "white" -splice "0x${caption_height}" "png:$caption_temporary_file" -gravity "south" -geometry "+0+4" -composite -density "$ppi" -units "PixelsPerInch" "$output_full_file_path" || status="$(__abort_on_interrupt "$?")"
+		magick_output="$(magick -regard-warnings -units "PixelsPerInch" "$output_full_file_path" $compression -profile "$srgb_profile" -gravity "south" -background "white" -splice "0x${caption_height}" "png:$caption_temporary_file" -gravity "south" -geometry "+0+4" -composite -density "$ppi" -units "PixelsPerInch" "$output_full_file_path" 2>&1)" || status="$(__abort_on_interrupt "$?")"
 		$__debug && set +x
 	else
 		$__debug && set -x
-		magick -units "PixelsPerInch" "$output_full_file_path" $compression -gravity "south" -background "white" -splice "0x${caption_height}" "png:$caption_temporary_file" -gravity "south" -geometry "+0+4" -composite -density "$ppi" -units "PixelsPerInch" "$output_full_file_path" || status="$(__abort_on_interrupt "$?")"
+		magick_output="$(magick -regard-warnings -units "PixelsPerInch" "$output_full_file_path" $compression -gravity "south" -background "white" -splice "0x${caption_height}" "png:$caption_temporary_file" -gravity "south" -geometry "+0+4" -composite -density "$ppi" -units "PixelsPerInch" "$output_full_file_path" 2>&1)" || status="$(__abort_on_interrupt "$?")"
 		$__debug && set +x
+	fi
+
+	if [[ "$magick_output" == *iCCP* ]]; then
+		__warn "iCCP warning from magick: %s" "$magick_output"
+		return 1
+	fi
+
+	if [[ -n "$magick_output" ]]; then
+		__warn "magick wasn't quiet – treated as an error: %s" "$magick_output"
+		return 1
 	fi
 
 	[[ -f "$caption_temporary_file" ]] && rm -- "$caption_temporary_file"
@@ -419,7 +471,7 @@ function process_one_variant() {
 	if ! resize_source_to_path "$input_full_file_path" "$output_full_file_path" "$output_image_size1" "$output_image_size2" "$compression" "$engine_use_pando" "$srgb_profile"; then
 		[[ -f "${output_full_file_path}_backup" ]] && mv -- "${output_full_file_path}_backup" "$output_full_file_path"
 		__warn "magick resize failed for %s variant %s" "$input_full_file_path" "$variant"
-		return $?
+		return 1
 	fi
 
 	# For variant 100, keep a copy of the resized image before the caption is added.
@@ -434,11 +486,12 @@ function process_one_variant() {
 	if ! render_and_composite_caption "$output_full_file_path" "$variant_width" "$font_size" "$pango_font_size" "$caption_text_working_copy" "$ppi" "$compression" "$engine_use_pando" "$automatically_wrap_long_lines" "$text_font_full_file_path" "$srgb_profile"; then
 		[[ -f "${output_full_file_path}_backup" ]] && mv -- "${output_full_file_path}_backup" "$output_full_file_path"
 		__warn "magick caption composite failed for %s variant %s" "$input_full_file_path" "$variant"
-		return $?
+		return 1
 	fi
 
 	[[ -f "${output_full_file_path}_backup" ]] && rm -- "${output_full_file_path}_backup"
-	true
+
+	return 0
 }
 
 function extract_local_paths_from_bibliography() {
@@ -549,6 +602,12 @@ function generate_captioned_image() {
 
 	remove_unused_variants "$output_directory" "$image_file_name_without_extension" "$link_index" "$variants"
 
+	__info "Handling image %s with text %s\n" "$id" "$caption_text"
+
+	if ! check_input_image_validity "$input_full_file_path" "$output_directory"; then
+		return 0
+	fi
+
 	local cache_file="$output_directory/configuration/cache"
 	local cache_is_invalid=false
 	if ! check_cache_validity "$id" "$output_directory" "$input_full_file_path" "$variants" "$image_file_name_without_extension" "$cache_file"; then
@@ -599,7 +658,7 @@ function generate_captioned_image() {
 
 	status=0
 	local width_and_height
-	width_and_height="$(magick identify -format "%w %h" "$input_full_file_path")" || status="$(__abort_on_interrupt "$?")"
+	width_and_height="$(magick identify -regard-warnings -format "%w %h" "$input_full_file_path")" || status="$(__abort_on_interrupt "$?")"
 
 	if (( status != 0 )); then
 		__error "Error on reading image %s" "$input_full_file_path"
@@ -666,15 +725,30 @@ function generate_captioned_image() {
 		else
 			compression="-define png:compression-level=9 -define png:compression-filter=5 -define png:compression-strategy=1"
 		fi
+
+
 		resize_source_to_path "$input_full_file_path" "$measurement_temporary_file" "$output_image_size1" "$output_image_size2" "$compression" "$engine_use_pando" "$srgb_profile" || return $?
-		ppi="$(measure_ppi_from_image "$measurement_temporary_file")" || return $?
+
+		measure_ppi_from_image "$measurement_temporary_file" || return $?
+		ppi="$measured_ppi"
+
+		if [[ -z "$ppi" ]]; then
+			__warn "ppi is empty, very wrong and bad, skipping caption generation…"
+			return 1
+		fi
+
 		# Temporary measurement file is left on disk (original policy for measurement temps).
 		if (( quality_scale_factor > 1 )); then
 			# Raise PPI so the larger pixel image displays at the original physical size
 			ppi="$(bc <<< "scale=0; $ppi * $quality_scale_factor")"
 		fi
 	else
-		ppi="$(measure_ppi_from_image "$variant_100_path")" || return $?
+		measure_ppi_from_image "$variant_100_path" || return $?
+		if [[ -z "$ppi" ]]; then
+			__warn "ppi is empty, very wrong and bad, skipping caption generation…"
+			return 1
+		fi
+		ppi="$measured_ppi"
 	fi
 
 #	# Experiment: measure the real width of a variant-100 resize once and
@@ -749,8 +823,8 @@ function generate_captioned_image() {
 
 		if ! $skip_generation; then
 			if ! process_one_variant "$id" "$variant" "$input_full_file_path" "$output_full_file_path" "$base_resized_width" "$caption_text_working_copy" "$ppi" "$engine_use_pando" "$automatically_wrap_long_lines" "$quick_compression" "$default_font_size" "$default_output_image_size_in_pixels_x" "$default_output_image_size_in_pixels_y" "$inch_in_mm" "$srgb_profile" "$text_font_full_file_path" "$quality_scale_factor"; then
-				__warn "variant %s failed, continuing with remaining variants" "$variant"
-				continue
+				__warn "variant %s failed. Skipped generating captioned images for source image %s" "$variant" "$id"
+				return 0
 			fi
 		fi
 
@@ -1038,8 +1112,9 @@ function generate_captioned_images() {
 			return 1
 		fi
 
+		current_error=""
 		if ! generate_captioned_image "${captioned_ids["$i"]}" "${captioned_titles["$i"]}" "${captioned_local_paths["$i"]}" "${captioned_variants["$i"]}"; then
-			return 1
+			__warn "Internal message: %s" "$current_error"
 		fi
 	done
 }
